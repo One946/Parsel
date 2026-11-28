@@ -6,7 +6,7 @@
 
 **Toggle**: modalità di attivazione in cui una pressione dell'hotkey avvia la dettatura e una seconda la termina.
 
-**Inserimento** (Insertion): consegna del testo trascritto alla finestra in primo piano, digitandolo come se fosse tastiera. Non include l'invio (Invio), che è opzionale e separato.
+**Inserimento** (Insertion): consegna del testo trascritto alla finestra in primo piano, così che compaia dove si sta scrivendo. Non include l'invio (Invio), che è opzionale e separato.
 
 **Fallback appunti**: quando l'inserimento non è possibile, il testo viene messo negli appunti perché l'utente lo incolli.
 
