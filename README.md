@@ -9,7 +9,7 @@ Press a hotkey, speak, and the transcribed text is typed into whatever window ha
 ## Goals
 
 - **Works everywhere**: transcribed text is typed into the focused window, with the clipboard as a fallback.
-- **Hotkey activation**: push-to-talk (hold to speak, release to transcribe) by default, with an optional toggle mode.
+- **Hotkey activation**: a single key (`Pause` on Windows/Linux, `Ctrl+Shift+Space` on macOS by default). Tap to start and tap again to stop, or hold to speak and release to transcribe. Pure push-to-talk and toggle modes are available as options.
 - **Multilingual**: automatic language detection across major languages, with an optional default language. Mixed speech (e.g. Italian with English technical terms) is a first-class case.
 - **Local and free**: transcription runs on your machine by default. No paid services, no usage costs.
 - **Fast**: under ~2 seconds from releasing the key to text appearing, for a ~15-second utterance on mid-range hardware.
