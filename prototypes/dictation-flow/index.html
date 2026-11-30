@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTIPO - Parsel: comportamento della Dettatura</title>
+<style>
+  :root { --accent:#2f6fed; --ink:#1d2330; --mute:#6b7385; --line:#e3e6ee; --bg:#f7f8fb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:1100px; margin:0 auto; padding:28px 24px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:15px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:28px 0 10px; }
+  .badge { display:inline-block; font-size:11px; font-weight:700; background:#ffe9a8; padding:2px 8px; border-radius:99px; margin-left:8px; vertical-align:middle; }
+  .intro { color:#394155; max-width:820px; }
+  .grid { display:grid; grid-template-columns: 1.1fr 1fr; gap:24px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+  /* mock screen */
+  .screen { position:relative; height:220px; border-radius:8px; background:linear-gradient(#2a3140,#1c212c); overflow:hidden; }
+  .screen .win { position:absolute; left:24px; top:18px; right:24px; bottom:60px; background:#0f131a; border-radius:6px; color:#9fe6a0; font:13px/1.4 ui-monospace, Consolas, monospace; padding:10px; overflow:hidden; white-space:pre-wrap; }
+  .screen .win .title { color:#8a93a6; font-size:11px; margin-bottom:6px; }
+  .screen .taskbar { position:absolute; left:0; right:0; bottom:0; height:28px; background:#11151d; }
+  .pill { position:absolute; left:50%; bottom:40px; transform:translateX(-50%); background:rgba(20,22,28,.92); color:#fff; border:1px solid rgba(255,255,255,.15); border-radius:99px; padding:6px 14px; font-size:13px; white-space:nowrap; display:flex; gap:8px; align-items:center; }
+  .pill.hidden { display:none; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#e5484d; }
+  .pill.ok .dot { background:#30a46c; } .pill.busy .dot { background:#f5a623; } .pill.info .dot { background:#8a93a6; } .pill.err .dot { background:#e5484d; }
+  .clip { margin-top:8px; font-size:13px; color:var(--mute); }
+  /* state panel */
+  dl { display:grid; grid-template-columns: 190px 1fr; margin:0; gap:4px 12px; font-size:14px; }
+  dt { color:var(--mute); } dd { margin:0; font-weight:600; }
+  dd.changed { background:#fff4c2; border-radius:4px; }
+  .log { font-size:13px; max-height:180px; overflow:auto; border-top:1px solid var(--line); margin-top:12px; padding-top:8px; }
+  .log div { padding:1px 0; } .log .t { color:var(--mute); display:inline-block; width:64px; }
+  .log .fx { color:var(--accent); }
+  button { font:inherit; font-size:14px; border:1px solid var(--line); background:#fff; border-radius:7px; padding:6px 11px; cursor:pointer; margin:0 6px 6px 0; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.35; cursor:default; }
+  .row { margin-bottom:8px; } .row > b { display:inline-block; width:150px; font-size:13px; color:var(--mute); font-weight:500; }
+  select { font:inherit; font-size:14px; padding:4px; border-radius:6px; border:1px solid var(--line); }
+  .tabs { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; }
+  .tabs button { border:none; border-bottom:2px solid transparent; border-radius:0; margin:0; padding:6px 10px; color:var(--mute); }
+  .tabs button.on { border-bottom-color:var(--accent); color:var(--ink); font-weight:600; }
+  .steps button.done { text-decoration:line-through; opacity:.5; }
+  .proposals li { margin-bottom:4px; }
+  code { background:#eef1f7; padding:1px 5px; border-radius:4px; font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Parsel: come si comporta una Dettatura <span class="badge">PROTOTIPO USA E GETTA</span></h1>
+  <p class="intro"><b>Domanda (ticket #6):</b> la macchina a stati qui sotto gestisce in modo sensato i casi della Dettatura? Cioè push-to-talk, toggle, annullamento, pressioni troppo corte, silenzio, microfono assente, Motore non pronto e fallback appunti. E l'<b>Indicatore</b> dice all'utente la cosa giusta in ogni momento? Il tempo è simulato: lo fai avanzare tu con i pulsanti "Passa…". Le regole sono <i>proposte</i>, da contestare.</p>
+
+  <details class="card" style="margin-top:12px">
+    <summary><b>Regole proposte</b> (clicca per aprire)</summary>
+    <ul class="proposals">
+      <li><b>Push-to-talk</b>: registra finché tieni premuto l'hotkey. Al rilascio parte la trascrizione.</li>
+      <li><b>Toggle</b>: la prima pressione avvia, la seconda ferma.</li>
+      <li><b>Ibrido</b> (alternativa da valutare): un tocco breve (meno di 300 ms) fa partire il toggle, una pressione tenuta funziona da push-to-talk. La registrazione parte subito alla pressione, quindi non si perde audio.</li>
+      <li><b>Annulla</b>: <code>Esc</code> durante l'ascolto o la trascrizione butta tutto e non inserisce niente. Esc viene catturato solo mentre una Dettatura è in corso.</li>
+      <li><b>Troppo breve</b>: sotto 0,5 s di audio non si trascrive niente. L'Indicatore mostra "Troppo breve" per 1,5 s.</li>
+      <li><b>Silenzio</b>: se in tutta la registrazione ci sono meno di 0,3 s di voce (controllo del volume, non un VAD), non si trascrive. L'Indicatore mostra "Non ho sentito niente".</li>
+      <li><b>Durata massima</b>: 60 s. A 50 s compare l'avviso "10 s rimasti", a 60 s la registrazione si ferma da sola e si trascrive.</li>
+      <li><b>Motore in caricamento</b>: si registra lo stesso. Al rilascio l'Indicatore mostra "Attendo il Motore…" e la trascrizione parte quando il Motore è pronto.</li>
+      <li><b>Modello non scaricato</b>: non si registra. Compare un errore e si aprono le impostazioni.</li>
+      <li><b>Nessun microfono</b>: errore subito. Se il microfono si scollega a metà, si trascrive l'audio già catturato, purché sia almeno 0,5 s.</li>
+      <li><b>Hotkey durante la trascrizione</b>: viene ignorato, non si accodano Dettature.</li>
+      <li><b>Inserimento</b>: "✓ Inserito" per 0,8 s. Con il <b>fallback appunti</b> (finestra elevata, o modalità solo-appunti) compare "Copiato negli appunti · incolla con Ctrl+V" per 4 s.</li>
+      <li><b>Suono</b>: un bip all'avvio della registrazione e uno in caso di errore, disattivabili.</li>
+      <li><b>Indicatore</b>: pillola in basso al centro, sopra la barra delle applicazioni, sullo schermo dove c'è il mouse.</li>
+    </ul>
+  </details>
+
+  <div class="grid" style="margin-top:20px">
+    <section>
+      <h2>Schermo simulato</h2>
+      <div class="card">
+        <div class="screen">
+          <div class="win" id="win"></div>
+          <div class="pill hidden" id="pill"></div>
+          <div class="taskbar"></div>
+        </div>
+        <div class="clip" id="clip"></div>
+      </div>
+
+      <h2>Azioni libere</h2>
+      <div class="card">
+        <div class="row"><b>Hotkey</b>
+          <button class="primary" data-a="hotkeyDown">Premi hotkey</button>
+          <button class="primary" data-a="hotkeyUp">Rilascia hotkey</button>
+          <button data-a="esc">Premi Esc</button>
+        </div>
+        <div class="row"><b>Tempo</b>
+          <button data-tick="200">Passa 0,2 s</button>
+          <button data-tick="1000">Passa 1 s</button>
+          <button data-tick="3000">Passa 3 s</button>
+          <button data-tick="10000">Passa 10 s</button>
+        </div>
+        <div class="row"><b>Ambiente</b>
+          <button data-a="unplugMic">Scollega microfono</button>
+          <button data-a="plugMic">Ricollega microfono</button>
+          <button data-a="engineReady">Il Motore è pronto</button>
+        </div>
+        <div class="row"><b>L'utente…</b>
+          <select id="speaking"><option value="1">parla</option><option value="0">sta zitto</option></select>
+        </div>
+        <div class="row"><b>Modalità</b>
+          <select id="mode"><option value="ptt">Push-to-talk</option><option value="toggle">Toggle</option><option value="hybrid">Ibrido (tocco = toggle, tenuto = push-to-talk)</option></select>
+        </div>
+        <div class="row"><b>Inserimento</b>
+          <select id="insertion"><option value="paste">Incolla</option><option value="clipboard-only">Solo appunti</option></select>
+        </div>
+        <div class="row"><b>Finestra attiva</b>
+          <select id="elevated"><option value="0">Terminale normale</option><option value="1">Finestra elevata (amministratore)</option></select>
+        </div>
+        <div class="row"><b>Motore</b>
+          <select id="engine"><option value="ready">Pronto</option><option value="loading">In caricamento</option><option value="missing">Modello non scaricato</option></select>
+        </div>
+        <div class="row"><b>Suono</b>
+          <select id="sound"><option value="1">Attivo</option><option value="0">Spento</option></select>
+        </div>
+        <button data-reset>Ricomincia da capo</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Stato attuale</h2>
+      <div class="card">
+        <dl id="state"></dl>
+        <div class="log" id="log"></div>
+      </div>
+
+      <h2>Scenari guidati</h2>
+      <div class="card">
+        <div class="tabs" id="tabs"></div>
+        <p id="scDesc"></p>
+        <div class="steps" id="scSteps"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+/* ============================================================
+   Dictation state model: pure module, no DOM.
+   reduce(state, action) -> state. Time is virtual (action 'tick').
+   ============================================================ */
+const Dictation = (() => {
+  const C = {
+    MIN_AUDIO_MS: 500, MIN_VOICE_MS: 300, HYBRID_TAP_MS: 300,
+    MAX_MS: 60000, WARN_MS: 50000, ENGINE_LATENCY_MS: 1000,
+    SHOW: { inserted: 800, copied: 4000, tooShort: 1500, silence: 2000, cancelled: 1000, error: 3000 },
+  };
+  const SAMPLE_TEXT = "aggiungi un test per il parser quando il file è vuoto";
+
+  function initial(over = {}) {
+    return {
+      now: 0,
+      settings: { mode: "ptt", insertion: "paste", sound: true, ...over.settings },
+      env: { mic: true, engine: "ready", elevated: false, speaking: true, ...over.env },
+      phase: "idle",           // idle | listening | transcribing | result
+      keyHeld: false, pressedAt: null, pressConsumed: false, latched: false,
+      audioMs: 0, voiceMs: 0, transcribeStartedAt: null,
+      result: null,            // { kind, text, until }
+      typed: "", clipboard: "(il vecchio contenuto degli appunti)",
+      log: [], lastEffects: [],
+    };
+  }
+
+  const log = (s, text, fx = false) => ({ ...s, log: [...s.log, { t: s.now, text, fx }] });
+  const effect = (s, text) => ({ ...log(s, text, true), lastEffects: [...s.lastEffects, text] });
+  const beep = (s, what) => (s.settings.sound ? effect(s, "🔊 " + what) : s);
+
+  function showResult(s, kind, text) {
+    s = { ...s, phase: "result", latched: false, result: { kind, text, until: s.now + C.SHOW[kind] } };
+    return kind === "error" ? beep(s, "bip di errore") : s;
+  }
+
+  function start(s) {
+    if (s.env.engine === "missing") {
+      s = showResult(s, "error", "Modello non scaricato · apro le impostazioni");
+      return effect(s, "apri la finestra impostazioni sulla sezione Modello");
+    }
+    if (!s.env.mic) return showResult(s, "error", "Nessun microfono disponibile");
+    s = { ...s, phase: "listening", audioMs: 0, voiceMs: 0, latched: false, result: null };
+    s = effect(s, "apri il microfono, inizia a registrare");
+    s = effect(s, "cattura Esc (solo durante la Dettatura)");
+    return beep(s, "bip di inizio");
+  }
+
+  function finish(s, why) {
+    s = effect(s, "chiudi il microfono" + (why ? " (" + why + ")" : ""));
+    if (s.audioMs < C.MIN_AUDIO_MS) return effect(showResult(s, "tooShort", "Troppo breve"), "rilascia Esc");
+    if (s.voiceMs < C.MIN_VOICE_MS) return effect(showResult(s, "silence", "Non ho sentito niente"), "rilascia Esc");
+    s = { ...s, phase: "transcribing", latched: false, transcribeStartedAt: s.env.engine === "ready" ? s.now : null };
+    return log(s, "inizio trascrizione di " + (s.audioMs / 1000).toFixed(1) + " s di audio");
+  }
+
+  function deliver(s) {
+    s = effect(s, "rilascia Esc");
+    const text = SAMPLE_TEXT;
+    if (s.settings.insertion === "clipboard-only" || s.env.elevated) {
+      s = { ...s, clipboard: text };
+      s = effect(s, "metti il testo negli appunti (escluso dalla cronologia)");
+      const why = s.env.elevated ? "finestra elevata, non raggiungibile" : "modalità solo appunti";
+      return log(showResult(s, "copied", "Copiato negli appunti · incolla con Ctrl+V"), "fallback appunti: " + why);
+    }
+    s = { ...s, typed: s.typed + text };
+    s = effect(s, "incolla nella finestra attiva, poi ripristina gli appunti a ricevuta");
+    return showResult(s, "inserted", "✓ Inserito");
+  }
+
+  function step(s, dt) {
+    s = { ...s, now: s.now + dt };
+    if (s.phase === "listening") {
+      s = { ...s, audioMs: s.audioMs + dt, voiceMs: s.voiceMs + (s.env.speaking ? dt : 0) };
+      if (s.audioMs === C.WARN_MS) s = log(s, "avviso: 10 s rimasti");
+      if (s.audioMs >= C.MAX_MS) s = finish(log(s, "raggiunto il limite di 60 s"), "limite raggiunto");
+    } else if (s.phase === "transcribing") {
+      if (s.transcribeStartedAt !== null && s.now - s.transcribeStartedAt >= C.ENGINE_LATENCY_MS) s = deliver(s);
+    } else if (s.phase === "result" && s.now >= s.result.until) {
+      s = { ...s, phase: "idle", result: null };
+    }
+    return s;
+  }
+
+  function reduce(s, a) {
+    s = { ...s, lastEffects: [] };
+    switch (a.type) {
+      case "tick": {
+        for (let left = a.ms; left > 0; left -= 100) s = step(s, Math.min(100, left));
+        return s;
+      }
+      case "hotkeyDown": {
+        if (s.keyHeld) return log(s, "hotkey già premuto (auto-repeat): ignorato");
+        s = { ...s, keyHeld: true, pressedAt: s.now, pressConsumed: false };
+        if (s.phase === "transcribing") return log({ ...s, pressConsumed: true }, "hotkey ignorato: sto ancora trascrivendo");
+        if (s.phase === "listening" && s.latched) return finish({ ...s, pressConsumed: true }, "seconda pressione");
+        s = log(s, "hotkey premuto");
+        return start({ ...s, pressConsumed: false });
+      }
+      case "hotkeyUp": {
+        if (!s.keyHeld) return log(s, "rilascio senza pressione: ignorato");
+        const heldMs = s.now - s.pressedAt;
+        s = log({ ...s, keyHeld: false }, "hotkey rilasciato dopo " + (heldMs / 1000).toFixed(1) + " s");
+        if (s.pressConsumed || s.phase !== "listening") return s;
+        const m = s.settings.mode;
+        if (m === "toggle" || (m === "hybrid" && heldMs < C.HYBRID_TAP_MS)) {
+          return log({ ...s, latched: true }, m === "hybrid" ? "tocco breve: resto in ascolto (toggle)" : "resto in ascolto finché non ripremi l'hotkey");
+        }
+        return finish(s, "rilascio");
+      }
+      case "esc": {
+        if (s.phase !== "listening" && s.phase !== "transcribing") return log(s, "Esc fuori da una Dettatura: va alla finestra attiva, Parsel non lo vede");
+        s = effect(s, s.phase === "listening" ? "chiudi il microfono, butta l'audio" : "butta il risultato della trascrizione");
+        return effect(showResult({ ...s, keyHeld: false }, "cancelled", "Annullato"), "rilascia Esc");
+      }
+      case "unplugMic": {
+        s = log({ ...s, env: { ...s.env, mic: false } }, "microfono scollegato");
+        if (s.phase !== "listening") return s;
+        if (s.audioMs >= C.MIN_AUDIO_MS) return finish(s, "microfono perso");
+        return effect(showResult(s, "error", "Microfono scollegato"), "rilascia Esc");
+      }
+      case "plugMic": return log({ ...s, env: { ...s.env, mic: true } }, "microfono collegato");
+      case "engineReady": {
+        s = log({ ...s, env: { ...s.env, engine: "ready" } }, "Motore pronto");
+        if (s.phase === "transcribing" && s.transcribeStartedAt === null) s = { ...s, transcribeStartedAt: s.now };
+        return s;
+      }
+      case "setEnv": return { ...s, env: { ...s.env, ...a.env } };
+      case "setSettings": return { ...s, settings: { ...s.settings, ...a.settings } };
+      default: return s;
+    }
+  }
+
+  /** What the Indicator shows: null = hidden. */
+  function indicator(s) {
+    if (s.phase === "listening") {
+      const left = C.MAX_MS - s.audioMs;
+      const t = (s.audioMs / 1000).toFixed(1) + " s";
+      const extra = s.audioMs >= C.WARN_MS ? " · " + Math.ceil(left / 1000) + " s rimasti" : "";
+      const how = s.latched ? " · ripremi per finire, Esc annulla" : " · Esc annulla";
+      return { tone: "rec", text: "In ascolto " + t + extra + how };
+    }
+    if (s.phase === "transcribing") {
+      return s.transcribeStartedAt === null ? { tone: "busy", text: "Attendo il Motore… (in caricamento)" } : { tone: "busy", text: "Trascrivo…" };
+    }
+    if (s.phase === "result") {
+      const tone = { inserted: "ok", copied: "ok", tooShort: "info", silence: "info", cancelled: "info", error: "err" }[s.result.kind];
+      return { tone, text: s.result.text };
+    }
+    return null;
+  }
+
+  return { C, initial, reduce, indicator };
+})();
+
+/* ============================================================
+   Throwaway page shell.
+   ============================================================ */
+const PHASE = { idle: "A riposo", listening: "In ascolto", transcribing: "In trascrizione", result: "Mostra un esito" };
+const MODE = { ptt: "Push-to-talk", toggle: "Toggle", hybrid: "Ibrido" };
+const ENGINE = { ready: "Pronto", loading: "In caricamento", missing: "Modello non scaricato" };
+let state = Dictation.initial();
+let prevFields = {};
+
+function dispatch(a) { state = Dictation.reduce(state, a); render(); }
+
+function fields(s) {
+  const ind = Dictation.indicator(s);
+  return {
+    "Tempo trascorso": (s.now / 1000).toFixed(1) + " s",
+    "Fase della Dettatura": PHASE[s.phase],
+    "Indicatore": ind ? ind.text : "nascosto",
+    "Hotkey premuto?": s.keyHeld ? "sì" : "no",
+    "Toggle agganciato?": s.latched ? "sì" : "no",
+    "Audio registrato": (s.audioMs / 1000).toFixed(1) + " s (di cui voce " + (s.voiceMs / 1000).toFixed(1) + " s)",
+    "Modalità": MODE[s.settings.mode],
+    "Inserimento": s.settings.insertion === "paste" ? "Incolla" : "Solo appunti",
+    "Microfono": s.env.mic ? "collegato" : "assente",
+    "Motore": ENGINE[s.env.engine],
+    "Finestra attiva": s.env.elevated ? "elevata" : "normale",
+    "Appunti contengono": s.clipboard,
+  };
+}
+
+function render() {
+  const f = fields(state);
+  document.getElementById("state").innerHTML = Object.entries(f)
+    .map(([k, v]) => `<dt>${k}</dt><dd class="${prevFields[k] !== undefined && prevFields[k] !== v ? "changed" : ""}">${v}</dd>`).join("");
+  prevFields = f;
+  document.getElementById("log").innerHTML = state.log.slice().reverse()
+    .map(l => `<div class="${l.fx ? "fx" : ""}"><span class="t">${(l.t / 1000).toFixed(1)} s</span>${l.fx ? "→ " : ""}${l.text}</div>`).join("");
+  const ind = Dictation.indicator(state);
+  const pill = document.getElementById("pill");
+  pill.className = "pill " + (ind ? { rec: "", busy: "busy", ok: "ok", info: "info", err: "err" }[ind.tone] : "hidden");
+  pill.innerHTML = ind ? `<span class="dot"></span>${ind.text}` : "";
+  document.getElementById("win").innerHTML = `<div class="title">${state.env.elevated ? "Amministratore: PowerShell" : "Terminale: claude"}</div>&gt; ${state.typed}<span style="opacity:.6">▌</span>`;
+  document.getElementById("clip").textContent = "Appunti: " + state.clipboard;
+  for (const [id, val] of [["mode", state.settings.mode], ["insertion", state.settings.insertion], ["sound", state.settings.sound ? "1" : "0"],
+    ["speaking", state.env.speaking ? "1" : "0"], ["elevated", state.env.elevated ? "1" : "0"], ["engine", state.env.engine]]) {
+    document.getElementById(id).value = val;
+  }
+}
+
+document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => dispatch({ type: b.dataset.a }));
+document.querySelectorAll("[data-tick]").forEach(b => b.onclick = () => dispatch({ type: "tick", ms: +b.dataset.tick }));
+document.querySelector("[data-reset]").onclick = () => { state = Dictation.initial(); prevFields = {}; render(); };
+document.getElementById("mode").onchange = e => dispatch({ type: "setSettings", settings: { mode: e.target.value } });
+document.getElementById("insertion").onchange = e => dispatch({ type: "setSettings", settings: { insertion: e.target.value } });
+document.getElementById("sound").onchange = e => dispatch({ type: "setSettings", settings: { sound: e.target.value === "1" } });
+document.getElementById("speaking").onchange = e => dispatch({ type: "setEnv", env: { speaking: e.target.value === "1" } });
+document.getElementById("elevated").onchange = e => dispatch({ type: "setEnv", env: { elevated: e.target.value === "1" } });
+document.getElementById("engine").onchange = e => dispatch({ type: "setEnv", env: { engine: e.target.value } });
+
+/* ---------- guided scenarios ---------- */
+const down = { label: "Premi hotkey", a: { type: "hotkeyDown" } };
+const up = { label: "Rilascia hotkey", a: { type: "hotkeyUp" } };
+const esc = { label: "Premi Esc", a: { type: "esc" } };
+const wait = ms => ({ label: "Passa " + (ms / 1000).toLocaleString("it") + " s", a: { type: "tick", ms } });
+
+const SCENARIOS = [
+  { name: "Push-to-talk", desc: "Il caso normale. Tieni premuto, parli 3 s, rilasci. Osserva: l'Indicatore passa da \"In ascolto\" a \"Trascrivo…\" e poi a \"✓ Inserito\", e il testo compare nel terminale.",
+    setup: {}, steps: [down, wait(3000), up, wait(1000), wait(1000)] },
+  { name: "Pressione accidentale", desc: "Tocchi l'hotkey per sbaglio (0,2 s). Non si trascrive niente. Domanda: è meglio mostrare \"Troppo breve\" o non mostrare niente?",
+    setup: {}, steps: [down, wait(200), up, wait(1000), wait(1000)] },
+  { name: "Silenzio", desc: "Tieni premuto 3 s ma non parli. Il controllo del volume salta la trascrizione: senza, Whisper potrebbe inventarsi frasi tipo \"Grazie per la visione\".",
+    setup: { env: { speaking: false } }, steps: [down, wait(3000), up, wait(1000), wait(1000)] },
+  { name: "Annulla con Esc", desc: "Mentre parli ti accorgi di aver sbagliato e premi Esc, tenendo ancora premuto l'hotkey. Poi rilasci. Osserva: il rilascio non fa ripartire niente.",
+    setup: {}, steps: [down, wait(2000), esc, up, wait(1000)] },
+  { name: "Annulla in trascrizione", desc: "Rilasci e, mentre trascrive, premi Esc. Il risultato viene buttato e nel terminale non compare niente.",
+    setup: {}, steps: [down, wait(3000), up, wait(200), esc, wait(1000)] },
+  { name: "Toggle", desc: "In modalità Toggle premi e rilasci: resta in ascolto. Parli 5 s e ripremi per finire.",
+    setup: { settings: { mode: "toggle" } }, steps: [down, up, wait(3000), wait(3000), down, up, wait(1000), wait(1000)] },
+  { name: "Ibrido", desc: "Lo stesso hotkey fa due cose. Prima un tocco breve: si aggancia il toggle e ripremi per finire. Poi una pressione tenuta: funziona da push-to-talk. Domanda: è più comodo di due modalità separate?",
+    setup: { settings: { mode: "hybrid" } }, steps: [down, wait(200), up, wait(3000), down, up, wait(1000), wait(1000), down, wait(3000), up, wait(1000), wait(1000)] },
+  { name: "Finestra elevata", desc: "La finestra attiva è un terminale da amministratore, che Parsel non raggiunge. Il testo finisce negli appunti e l'Indicatore lo dice per 4 s.",
+    setup: { env: { elevated: true } }, steps: [down, wait(3000), up, wait(1000), wait(3000), wait(1000)] },
+  { name: "Motore in caricamento", desc: "Subito dopo l'avvio il modello si sta ancora caricando in VRAM. Si registra lo stesso, poi l'Indicatore mostra \"Attendo il Motore…\" finché non è pronto.",
+    setup: { env: { engine: "loading" } }, steps: [down, wait(3000), up, wait(3000), { label: "Il Motore è pronto", a: { type: "engineReady" } }, wait(1000), wait(1000)] },
+  { name: "Modello mancante", desc: "Primo avvio, modello non ancora scaricato. Premere l'hotkey non registra niente: errore e apertura delle impostazioni.",
+    setup: { env: { engine: "missing" } }, steps: [down, up, wait(3000)] },
+  { name: "Microfono", desc: "Prima: nessun microfono, errore immediato. Poi lo ricolleghi, inizi a parlare e lo scolleghi a metà: si trascrive quello che c'era.",
+    setup: { env: { mic: false } }, steps: [down, up, wait(3000), { label: "Ricollega microfono", a: { type: "plugMic" } }, down, wait(2000), { label: "Scollega microfono", a: { type: "unplugMic" } }, up, wait(1000), wait(1000)] },
+  { name: "Hotkey durante trascrizione", desc: "Rilasci e ripremi subito l'hotkey per una nuova Dettatura mentre la prima viene ancora trascritta. Proposta: la nuova pressione viene ignorata. Domanda: va bene, o bisogna accodarla?",
+    setup: {}, steps: [down, wait(2000), up, wait(200), down, wait(500), up, wait(1000), wait(1000)] },
+  { name: "Limite 60 s", desc: "In Toggle ti dimentichi di fermare. A 50 s compare l'avviso, a 60 s la registrazione si ferma e trascrive da sola.",
+    setup: { settings: { mode: "toggle" } }, steps: [down, up, wait(10000), wait(10000), wait(10000), wait(10000), wait(10000), wait(10000), wait(1000), wait(1000)] },
+];
+
+let active = 0;
+function renderTabs() {
+  document.getElementById("tabs").innerHTML = SCENARIOS.map((sc, i) => `<button class="${i === active ? "on" : ""}" data-sc="${i}">${sc.name}</button>`).join("");
+  document.querySelectorAll("[data-sc]").forEach(b => b.onclick = () => openScenario(+b.dataset.sc));
+}
+function openScenario(i) {
+  active = i; renderTabs();
+  const sc = SCENARIOS[i];
+  state = Dictation.initial(sc.setup); prevFields = {}; render();
+  document.getElementById("scDesc").textContent = sc.desc;
+  const box = document.getElementById("scSteps");
+  let next = 0;
+  box.innerHTML = sc.steps.map((st, k) => `<button data-step="${k}" ${k ? "disabled" : ""} class="${k ? "" : "primary"}">${k + 1}. ${st.label}</button>`).join("");
+  box.querySelectorAll("[data-step]").forEach(b => b.onclick = () => {
+    const k = +b.dataset.step; if (k !== next) return;
+    dispatch(sc.steps[k].a);
+    b.classList.add("done"); b.classList.remove("primary"); b.disabled = true; next++;
+    const nb = box.querySelector(`[data-step="${next}"]`); if (nb) { nb.disabled = false; nb.classList.add("primary"); }
+  });
+}
+renderTabs(); openScenario(0);
+</script>
+</body>
+</html>
