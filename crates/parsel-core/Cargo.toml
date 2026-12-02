@@ -1,0 +1,11 @@
+[package]
+name = "parsel-core"
+description = "Parsel's platform-independent core: Dettatura state machine, Motore, settings. Must not depend on Tauri."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

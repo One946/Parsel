@@ -1,0 +1,4 @@
+packages:
+  - ui
+minimumReleaseAgeExclude:
+  - vite@8.4.1
