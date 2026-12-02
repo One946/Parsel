@@ -1,0 +1,16 @@
+{
+  "name": "parsel",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "scripts": {
+    "tauri": "tauri",
+    "build:ui": "pnpm --filter parsel-ui build",
+    "check": "pnpm --filter parsel-ui check",
+    "test": "pnpm --filter parsel-ui test"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

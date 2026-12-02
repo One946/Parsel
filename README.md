@@ -4,7 +4,7 @@ A system-wide, hotkey-driven **speech-to-text** desktop app.
 
 Press a hotkey, speak, and the transcribed text is typed into whatever window has focus: a terminal running an AI coding assistant, a browser, an editor. The primary use case is dictating prompts to AI agents from the terminal, but it works anywhere you can type.
 
-> **Status: planning.** No code yet. The design is being worked out as a set of decision tickets in this repo's GitHub Issues (look for the `wayfinder:map` issue).
+> **Status: early development.** The design is settled (see the `wayfinder:map` issue in GitHub Issues); implementation is underway, Windows first.
 
 ## Goals
 
@@ -23,6 +23,32 @@ Press a hotkey, speak, and the transcribed text is typed into whatever window ha
 - LLM-based rewriting or cleanup of the transcript
 - Paid cloud transcription APIs
 - Signed installers, notarization, app-store distribution, auto-updates
+
+## Development
+
+Requirements: Rust (stable), Node.js 26 and pnpm, plus the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+
+```sh
+pnpm install
+pnpm tauri dev      # run the app (tray icon only, for now)
+```
+
+Layout:
+
+- `crates/parsel-core/`: platform-independent core; must not depend on Tauri.
+- `src-tauri/`: the Tauri app (tray, windows, OS integration).
+- `ui/`: Svelte + TypeScript frontend. `ui/src/lib/bindings.ts` is generated from the Rust commands by `cargo test`; commit it.
+
+Checks (the same ones CI runs on Windows, macOS and Ubuntu):
+
+```sh
+pnpm build:ui && pnpm check && pnpm test
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+Logs are written to the OS log directory for `dev.parsel.app` (on Windows, `%LOCALAPPDATA%\dev.parsel.app\logs`). `RUST_LOG` overrides the level.
 
 ## License
 
