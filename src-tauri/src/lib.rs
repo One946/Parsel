@@ -1,5 +1,6 @@
 //! Tauri shell around `parsel-core`: tray, windows, OS integration.
 
+mod engine;
 mod logging;
 
 use tauri::{
@@ -38,6 +39,7 @@ pub fn run() {
             tracing::info!(version = %app.package_info().version, "Parsel started");
             specta.mount_events(app);
             build_tray(app)?;
+            engine::start();
             Ok(())
         })
         .run(tauri::generate_context!())

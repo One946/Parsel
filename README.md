@@ -26,11 +26,16 @@ Press a hotkey, speak, and the transcribed text is typed into whatever window ha
 
 ## Development
 
-Requirements: Rust (stable), Node.js 26 and pnpm, plus the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+Requirements: Rust (stable), Node.js 26 and pnpm, plus the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. The Motore ([`transcribe-cpp`](https://github.com/handy-computer/transcribe.cpp), see `docs/adr/0001`) is compiled from source, so you also need CMake and, per OS:
+
+- **Windows:** the [Vulkan SDK](https://vulkan.lunarg.com/) and the CUDA 12.x toolkit (not 13: it dropped Pascal). Build from the MSVC environment with Ninja, through `scripts\msvc.cmd`. The first build compiles `ggml-cuda` and takes about 10 minutes.
+- **Linux:** `glslc` and `libvulkan-dev`.
+- **macOS:** nothing more (Metal).
 
 ```sh
 pnpm install
-pnpm tauri dev      # run the app (tray icon only, for now)
+pnpm tauri dev                     # run the app (tray icon only, for now)
+scripts\msvc.cmd pnpm tauri dev    # the same, on Windows
 ```
 
 Layout:
@@ -46,6 +51,13 @@ pnpm build:ui && pnpm check && pnpm test
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+```
+
+The Motore smoke test runs only when `PARSEL_SMOKE_MODEL` (a Whisper GGUF, e.g. base Q5_K_M) and `PARSEL_SMOKE_AUDIO` (whisper.cpp's `samples/jfk.wav`) are set. To measure latency on one clip:
+
+```sh
+cargo run --release -p parsel-core --features cuda,vulkan,dynamic-backends \
+  --example engine-bench -- <model.gguf> <clip.wav> [cuda|vulkan|metal|cpu] [runs]
 ```
 
 Logs are written to the OS log directory for `dev.parsel.app` (on Windows, `%LOCALAPPDATA%\dev.parsel.app\logs`). `RUST_LOG` overrides the level.

@@ -22,6 +22,21 @@ tauri-specta = { version = "=2.0.0-rc.29", features = ["typescript"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Direct dependency only so build.rs receives DEP_TRANSCRIBE_CPP_* (cargo
+# passes a crate's build metadata to its immediate dependents only). Features
+# unify with parsel-core's below.
+transcribe-cpp = { version = "0.5.2", default-features = false }
+
+# Motore backends per OS (ADR 0001, #16): CUDA + Vulkan modules on Windows,
+# Vulkan on Linux, Metal linked statically on macOS.
+[target.'cfg(windows)'.dependencies]
+parsel-core = { path = "../crates/parsel-core", features = ["dynamic-backends", "vulkan", "cuda"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+parsel-core = { path = "../crates/parsel-core", features = ["dynamic-backends", "vulkan"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+parsel-core = { path = "../crates/parsel-core", features = ["metal"] }
 
 [lints]
 workspace = true

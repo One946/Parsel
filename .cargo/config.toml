@@ -1,0 +1,5 @@
+[env]
+# ggml-cuda for Pascal (GTX 1080, sm_61) as real code, plus Turing PTX so newer
+# GPUs JIT-compile with tensor-core kernels. Upstream's prebuilt module has no
+# Pascal code (#16). Ignored by builds without the `cuda` feature.
+TRANSCRIBE_CMAKE_ARGS = "-DCMAKE_CUDA_ARCHITECTURES=61-real;75-virtual"
