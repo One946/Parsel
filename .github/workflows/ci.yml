@@ -24,7 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-24.04]
+        # windows-2025, not windows-latest: the latter ships Visual Studio 2026,
+        # which CUDA 12's nvcc refuses as a host compiler. CUDA 12 is the last
+        # line with Pascal support (ADR 0001), so the toolchain stays on VS 2022.
+        os: [windows-2025, macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     # The first Windows build compiles ggml-cuda; later runs hit the cache.
     timeout-minutes: 120
