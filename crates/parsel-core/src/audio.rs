@@ -19,6 +19,10 @@ pub trait AudioSource {
     ///
     /// Fails if the device went away while recording.
     fn poll(&mut self) -> Result<Vec<Level>, AudioError>;
+    /// Records from the device named `device` from the next [`AudioSource::start`],
+    /// or from the system's default with `None`. A device that is gone falls
+    /// back to the default.
+    fn select(&mut self, _device: Option<String>) {}
     /// Stops capturing and returns the whole recording: [`SAMPLE_RATE`] mono
     /// samples in `[-1, 1]`.
     fn stop(&mut self) -> Vec<f32>;

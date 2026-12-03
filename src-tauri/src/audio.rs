@@ -18,10 +18,47 @@ use rubato::{Fft, FixedSync, Resampler};
 /// polls every 50 ms; the margin covers a stalled thread.
 const RING_SECONDS: usize = 2;
 
-/// Records from the system's default input device.
+/// Records from the chosen input device, or the system's default.
 #[derive(Default)]
 pub struct CpalSource {
+    /// A device name; `None` for the system's default.
+    device: Option<String>,
     rec: Option<Recording>,
+}
+
+impl CpalSource {
+    /// The chosen device if it is there, else the system's default.
+    fn input_device(&self) -> Option<cpal::Device> {
+        let host = cpal::default_host();
+        if let Some(name) = &self.device {
+            let found = host
+                .input_devices()
+                .ok()
+                .and_then(|mut devices| devices.find(|d| device_name(d).as_deref() == Some(name)));
+            if found.is_some() {
+                return found;
+            }
+            tracing::warn!(
+                device = name,
+                "microphone not found: using the system default"
+            );
+        }
+        host.default_input_device()
+    }
+}
+
+fn device_name(device: &cpal::Device) -> Option<String> {
+    device.description().ok().map(|d| d.name().to_owned())
+}
+
+/// The names of the input devices, for the settings.
+pub fn microphones() -> Vec<String> {
+    let mut names: Vec<String> = cpal::default_host()
+        .input_devices()
+        .map(|devices| devices.filter_map(|d| device_name(&d)).collect())
+        .unwrap_or_default();
+    names.dedup();
+    names
 }
 
 /// One open stream and what it captured so far.
@@ -50,14 +87,16 @@ impl Recording {
 
 impl AudioSource for CpalSource {
     fn available(&mut self) -> bool {
-        cpal::default_host().default_input_device().is_some()
+        self.input_device().is_some()
+    }
+
+    fn select(&mut self, device: Option<String>) {
+        self.device = device;
     }
 
     fn start(&mut self) -> Result<(), AudioError> {
         self.rec = None;
-        let device = cpal::default_host()
-            .default_input_device()
-            .ok_or(AudioError::NoDevice)?;
+        let device = self.input_device().ok_or(AudioError::NoDevice)?;
         let supported = device
             .default_input_config()
             .map_err(|e| AudioError::Stream(e.to_string()))?;

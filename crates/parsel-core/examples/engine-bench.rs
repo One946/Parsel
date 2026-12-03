@@ -8,8 +8,8 @@
 
 use std::time::Instant;
 
-use parsel_core::Transcriber;
 use parsel_core::engine::{self, Backend, Engine};
+use parsel_core::{TranscribeOptions, Transcriber};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
@@ -43,14 +43,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         t.elapsed().as_millis()
     );
 
-    let warmup = engine.transcribe(&pcm, None)?;
+    let warmup = engine.transcribe(&pcm, &TranscribeOptions::default())?;
     println!("text: {}", warmup.text);
 
     let mut ms: Vec<u128> = (0..runs)
         .map(|_| {
             let t = Instant::now();
             engine
-                .transcribe(&pcm, None)
+                .transcribe(&pcm, &TranscribeOptions::default())
                 .map(|_| t.elapsed().as_millis())
         })
         .collect::<Result<_, _>>()?;

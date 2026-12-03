@@ -93,7 +93,7 @@ fn combo(keys: PasteKeys) -> (&'static [Key], Key) {
     #[cfg(not(target_os = "macos"))]
     const PRIMARY: Key = Key::Control;
     match keys {
-        PasteKeys::CtrlV => (&[PRIMARY], v),
+        PasteKeys::CtrlV | PasteKeys::CmdV => (&[PRIMARY], v),
         PasteKeys::CtrlShiftV => (&[PRIMARY, Key::Shift], v),
         #[cfg(not(target_os = "macos"))]
         PasteKeys::ShiftInsert => (&[Key::Shift], Key::Insert),
