@@ -12,6 +12,7 @@ pub mod engine;
 pub mod inserter;
 pub mod insertion;
 pub mod runtime;
+pub mod settings;
 pub mod transcriber;
 
-pub use transcriber::{TranscribeError, Transcriber, Transcript};
+pub use transcriber::{TranscribeError, TranscribeOptions, Transcriber, Transcript};

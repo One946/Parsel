@@ -14,14 +14,21 @@ dynamic-backends = ["engine", "transcribe-cpp/dynamic-backends"]
 cuda = ["engine", "transcribe-cpp/cuda"]
 vulkan = ["engine", "transcribe-cpp/vulkan"]
 metal = ["engine", "transcribe-cpp/metal"]
+# TypeScript types of the settings, for the UI's generated bindings.
+specta = ["dep:specta"]
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+# Specta v2 is in beta: pinned like the app's tauri-specta.
+specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
 thiserror = "2"
+toml = "1"
 tracing = "0.1"
 transcribe-cpp = { version = "0.5.2", default-features = false, optional = true }
 
 [dev-dependencies]
 hound = "3"
+tempfile = "3"
 
 [[example]]
 name = "engine-bench"

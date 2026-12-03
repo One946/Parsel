@@ -9,8 +9,8 @@
 //!
 //! Without the first two it skips, unless `PARSEL_SMOKE_REQUIRED=1` (set in CI).
 
-use parsel_core::Transcriber;
 use parsel_core::engine::{self, Engine};
+use parsel_core::{TranscribeOptions, Transcriber};
 
 #[test]
 fn transcribes_jfk() {
@@ -45,7 +45,15 @@ fn transcribes_jfk() {
         assert_eq!(engine.backend().as_str(), expected);
     }
 
-    let transcript = engine.transcribe(&pcm, Some("en")).expect("transcribe");
+    let transcript = engine
+        .transcribe(
+            &pcm,
+            &TranscribeOptions {
+                language: Some("en".into()),
+                ..Default::default()
+            },
+        )
+        .expect("transcribe");
     eprintln!("text: {}", transcript.text);
     assert!(
         transcript

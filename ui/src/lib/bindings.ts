@@ -7,4 +7,147 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 export const commands = {
 	/**  The app version, as declared in `tauri.conf.json`. */
 	appVersion: (options?: InvokeOptions) => __TAURI_INVOKE<string>("app_version", undefined, options),
+	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView_Serialize>("get_settings", undefined, options),
+	/**
+	 *  Saves and applies `settings`. The hotkey is not taken from here: it
+	 *  changes with [`set_hotkey`].
+	 */
+	saveSettings: (settings: Settings, options?: InvokeOptions) => __TAURI_INVOKE<SettingsView_Serialize>("save_settings", { settings }, options),
+	/**
+	 *  "Ripristina impostazioni": the defaults, but the active model and the
+	 *  onboarding. The default hotkey only if it can be registered.
+	 */
+	resetSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView_Serialize>("reset_settings", undefined, options),
+	/**  The window starts (`true`) or stops capturing a new hotkey. */
+	captureHotkey: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("capture_hotkey", { active }, options),
+	/**
+	 *  Makes `hotkey` the Dettatura hotkey, ending the capture. On error the
+	 *  previous hotkey stays.
+	 */
+	setHotkey: (hotkey: string, options?: InvokeOptions) => __TAURI_INVOKE<SettingsView_Serialize>("set_hotkey", { hotkey }, options),
+	/**  The input devices, by name. */
+	listMicrophones: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("list_microphones", undefined, options),
+	/**  Hides the notice about the unreadable settings file. */
+	dismissNotice: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_notice", undefined, options),
+	/**  Opens the log folder in the file manager. */
+	openLogs: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_logs", undefined, options),
+	/**  Opens Parsel's repository in the browser. */
+	openRepo: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_repo", undefined, options),
 };
+
+/* Types */
+export type DictationSettings = {
+	/**
+	 *  A physical key code (`"Pause"`, `"F13"`), optionally with modifiers
+	 *  (`"Control+Shift+KeyD"`). The app checks it can be registered.
+	 */
+	hotkey: string,
+	mode: Mode,
+	/**  [`AUTO_LANGUAGE`] or one of [`LANGUAGES`]. */
+	language: string,
+	/**  Terms the model should expect: Whisper's `initial_prompt`. */
+	vocabulary: string,
+	/**  [`SYSTEM_MICROPHONE`] or a device name. */
+	microphone: string,
+	sound: boolean,
+};
+
+export type GeneralSettings = {
+	autostart: boolean,
+	ui_language: UiLanguage,
+	onboarding_done: boolean,
+};
+
+/**  Why a hotkey was refused. */
+export type HotkeyError = 
+/**  Not a key Parsel can register (or `Esc`, which cancels). */
+"invalid" | 
+/**  Another app holds it. */
+"occupied";
+
+/**  How the transcript is delivered (#5). */
+export type InsertMode = "paste" | "type" | "clipboard-only";
+
+export type InsertionSettings = {
+	mode: InsertMode,
+	paste_shortcut: PasteKeys,
+	/**  Press Enter after the Inserimento. */
+	auto_enter: boolean,
+};
+
+/**  A [`UiLanguage`] once the OS's has been looked up. */
+export type Lang = "it" | "en";
+
+/**  How the hotkey starts and stops a Dettatura. */
+export type Mode = 
+/**  Tap = Toggle, hold = Push-to-talk. The default. */
+"hybrid" | "push-to-talk" | "toggle";
+
+export type ModelSettings = {
+	/**  A model id from the catalog (#14). */
+	active: string,
+	unload_after: UnloadAfter,
+};
+
+/**  Which OS the window runs on: the paste presets and key names differ. */
+export type Os = "windows" | "macos" | "linux";
+
+/**
+ *  The paste shortcut presets (#15): `Ctrl+V` (the default),
+ *  `Ctrl+Shift+V`, `Shift+Insert` on Windows and Linux; `⌘V` on macOS. A
+ *  file moved between OSes keeps working: `CtrlV` and `CmdV` both press the
+ *  OS's primary modifier with V.
+ */
+export type PasteKeys = "ctrl+v" | "ctrl+shift+v" | "shift+insert" | "cmd+v";
+
+export type Settings = {
+	dictation: DictationSettings,
+	insertion: InsertionSettings,
+	model: ModelSettings,
+	general: GeneralSettings,
+};
+
+/**  Everything the settings window shows. */
+export type SettingsView = SettingsView_Serialize | SettingsView_Deserialize;
+
+/**  Everything the settings window shows. */
+export type SettingsView_Deserialize = {
+	settings: Settings,
+	defaults: Settings,
+	/**  The interface language, resolved. */
+	lang: Lang,
+	os: Os,
+	/**  Whisper's languages, as ISO 639-1 codes. */
+	languages: string[],
+	/**  Why the hotkey in the settings is not working, if it is not. */
+	hotkey_error?: HotkeyError | null,
+	/**  The unreadable settings file was moved here and the defaults apply. */
+	backup?: string | null,
+	/**  The last save failed: the settings apply until Parsel quits. */
+	save_error?: string | null,
+};
+
+/**  Everything the settings window shows. */
+export type SettingsView_Serialize = {
+	settings: Settings,
+	defaults: Settings,
+	/**  The interface language, resolved. */
+	lang: Lang,
+	os: Os,
+	/**  Whisper's languages, as ISO 639-1 codes. */
+	languages: string[],
+	/**  Why the hotkey in the settings is not working, if it is not. */
+	hotkey_error: HotkeyError | null,
+	/**  The unreadable settings file was moved here and the defaults apply. */
+	backup: string | null,
+	/**  The last save failed: the settings apply until Parsel quits. */
+	save_error: string | null,
+};
+
+/**  The language of the settings window, the tray and the Indicatore. */
+export type UiLanguage = 
+/**  The OS's language if it is Italian or English, else English. */
+"system" | "it" | "en";
+
+/**  When the model leaves (V)RAM after the last Dettatura. */
+export type UnloadAfter = "never" | "5m" | "15m" | "1h";

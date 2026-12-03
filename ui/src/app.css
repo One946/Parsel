@@ -1,0 +1,128 @@
+/* Follows the OS's light or dark theme (#15): no setting for it. */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --text: #1d1d1f;
+  --muted: #6b6b70;
+  --border: #e2e2e6;
+  --sidebar: #f5f5f7;
+  --hover: #e9e9ee;
+  --field: #ffffff;
+  --accent: #4f46e5;
+  --accent-soft: #e6e4fb;
+  --accent-text: #3730a3;
+  --warning: #b45309;
+  --warning-soft: #fef3c7;
+  --error: #c62828;
+  --error-soft: #fde8e8;
+
+  font-family: system-ui, 'Segoe UI', -apple-system, 'Ubuntu', sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1e20;
+    --text: #ececf0;
+    --muted: #9d9da6;
+    --border: #34343a;
+    --sidebar: #252528;
+    --hover: #313136;
+    --field: #2a2a2e;
+    --accent: #8b85ff;
+    --accent-soft: #34315f;
+    --accent-text: #d4d1ff;
+    --warning: #f0b046;
+    --warning-soft: #3d3016;
+    --error: #ff8a80;
+    --error-soft: #45201f;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  user-select: none;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+select,
+textarea,
+button {
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+textarea {
+  user-select: text;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+button.secondary:hover:not(:disabled),
+select:hover {
+  background: var(--hover);
+}
+
+button.danger {
+  background: var(--error);
+  border-color: var(--error);
+  color: var(--bg);
+}
+
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+input[type='radio'],
+input[type='checkbox'] {
+  accent-color: var(--accent);
+  margin-top: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.hint {
+  color: var(--muted);
+  margin: 6px 0 0;
+  font-size: 0.9em;
+}
+
+.warning {
+  color: var(--warning);
+  margin: 6px 0 0;
+}
+
+.error {
+  color: var(--error);
+  margin: 6px 0 0;
+}

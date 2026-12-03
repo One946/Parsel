@@ -31,7 +31,9 @@ pub const POLL_MS: Millis = 10;
 pub const SPACING_MS: Millis = 30_000;
 
 /// How the transcript is delivered (#5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "kebab-case")]
 pub enum InsertMode {
     #[default]
     Paste,
@@ -39,13 +41,31 @@ pub enum InsertMode {
     ClipboardOnly,
 }
 
-/// The paste shortcut presets (#15).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// The paste shortcut presets (#15): `Ctrl+V` (the default),
+/// `Ctrl+Shift+V`, `Shift+Insert` on Windows and Linux; `⌘V` on macOS. A
+/// file moved between OSes keeps working: `CtrlV` and `CmdV` both press the
+/// OS's primary modifier with V.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum PasteKeys {
-    #[default]
+    #[serde(rename = "ctrl+v")]
     CtrlV,
+    #[serde(rename = "ctrl+shift+v")]
     CtrlShiftV,
+    #[serde(rename = "shift+insert")]
     ShiftInsert,
+    #[serde(rename = "cmd+v")]
+    CmdV,
+}
+
+impl Default for PasteKeys {
+    fn default() -> Self {
+        if cfg!(target_os = "macos") {
+            PasteKeys::CmdV
+        } else {
+            PasteKeys::CtrlV
+        }
+    }
 }
 
 /// The Inserimento's settings. Edited in the settings window (#26).
@@ -272,7 +292,8 @@ fn needs_space(last: Option<&Last>, target: Option<Target>, now: Millis, text: &
 }
 
 impl<C: Clipboard, K: Keys, F: Foreground> Inserter for Inserimento<C, K, F> {
-    fn insert(&mut self, now: Millis, text: &str) -> InsertOutcome {
+    fn insert(&mut self, now: Millis, text: &str, settings: InsertSettings) -> InsertOutcome {
+        self.settings = settings;
         Inserimento::insert(self, now, text)
     }
 

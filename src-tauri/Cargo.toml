@@ -31,22 +31,25 @@ cpal = "0.18"
 rubato = "5"
 rtrb = "0.4"
 enigo = "0.6"
+serde = { version = "1", features = ["derive"] }
+sys-locale = "0.3"
+tauri-plugin-opener = "2"
 
 # Motore backends per OS (ADR 0001, #16): CUDA + Vulkan modules on Windows,
 # Vulkan on Linux, Metal linked statically on macOS.
 [target.'cfg(windows)'.dependencies]
 parsel-win32 = { path = "../crates/parsel-win32" }
-parsel-core = { path = "../crates/parsel-core", features = ["dynamic-backends", "vulkan", "cuda"] }
+parsel-core = { path = "../crates/parsel-core", features = ["dynamic-backends", "vulkan", "cuda", "specta"] }
 
 # The clipboard on macOS and Linux, until #30 and #31 (Windows uses parsel-win32).
 [target.'cfg(not(windows))'.dependencies]
 arboard = { version = "3", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-parsel-core = { path = "../crates/parsel-core", features = ["dynamic-backends", "vulkan"] }
+parsel-core = { path = "../crates/parsel-core", features = ["dynamic-backends", "vulkan", "specta"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-parsel-core = { path = "../crates/parsel-core", features = ["metal"] }
+parsel-core = { path = "../crates/parsel-core", features = ["metal", "specta"] }
 
 [lints]
 workspace = true

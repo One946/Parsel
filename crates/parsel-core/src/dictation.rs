@@ -9,7 +9,9 @@
 pub type Millis = u64;
 
 /// How the hotkey starts and stops a Dettatura.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "kebab-case")]
 pub enum Mode {
     /// Tap = Toggle, hold = Push-to-talk. The default.
     #[default]
