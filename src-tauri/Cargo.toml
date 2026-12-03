@@ -26,6 +26,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # passes a crate's build metadata to its immediate dependents only). Features
 # unify with parsel-core's below.
 transcribe-cpp = { version = "0.5.2", default-features = false }
+tauri-plugin-global-shortcut = "2.4"
+cpal = "0.18"
+rubato = "5"
+rtrb = "0.4"
+enigo = "0.6"
+arboard = { version = "3", default-features = false }
 
 # Motore backends per OS (ADR 0001, #16): CUDA + Vulkan modules on Windows,
 # Vulkan on Linux, Metal linked statically on macOS.

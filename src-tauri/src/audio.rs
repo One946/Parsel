@@ -1,0 +1,213 @@
+//! The microphone: cpal capture, a lock-free ring buffer to the runtime
+//! thread, and rubato down to the Motore's 16 kHz (#5, #23).
+//!
+//! The stream is opened at the start of each Dettatura and closed at the end,
+//! so the OS shows the microphone in use only while recording.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, Sample, SampleFormat, SizedSample};
+use parsel_core::audio::{AudioError, AudioSource, Level, LevelMeter, SAMPLE_RATE};
+use rubato::audioadapter::Adapter;
+use rubato::audioadapter_buffers::direct::InterleavedSlice;
+use rubato::{Fft, FixedSync, Resampler};
+
+/// Seconds of audio the ring buffer holds between two polls. The runtime
+/// polls every 50 ms; the margin covers a stalled thread.
+const RING_SECONDS: usize = 2;
+
+/// Records from the system's default input device.
+#[derive(Default)]
+pub struct CpalSource {
+    rec: Option<Recording>,
+}
+
+/// One open stream and what it captured so far.
+struct Recording {
+    /// Kept alive: dropping it closes the stream.
+    _stream: cpal::Stream,
+    rx: rtrb::Consumer<f32>,
+    failed: Arc<AtomicBool>,
+    rate: u32,
+    meter: LevelMeter,
+    /// Mono samples at `rate`.
+    pcm: Vec<f32>,
+}
+
+impl Recording {
+    /// Moves what the callback captured into `pcm`; returns the new part.
+    fn drain(&mut self) -> &[f32] {
+        let start = self.pcm.len();
+        let n = self.rx.slots();
+        if let Ok(chunk) = self.rx.read_chunk(n) {
+            self.pcm.extend(chunk);
+        }
+        &self.pcm[start..]
+    }
+}
+
+impl AudioSource for CpalSource {
+    fn available(&mut self) -> bool {
+        cpal::default_host().default_input_device().is_some()
+    }
+
+    fn start(&mut self) -> Result<(), AudioError> {
+        self.rec = None;
+        let device = cpal::default_host()
+            .default_input_device()
+            .ok_or(AudioError::NoDevice)?;
+        let supported = device
+            .default_input_config()
+            .map_err(|e| AudioError::Stream(e.to_string()))?;
+        let format = supported.sample_format();
+        let config = supported.config();
+        let channels = usize::from(config.channels);
+        let rate = config.sample_rate;
+
+        let (tx, rx) = rtrb::RingBuffer::new(rate as usize * RING_SECONDS);
+        let failed = Arc::new(AtomicBool::new(false));
+        let stream = match format {
+            SampleFormat::F32 => build::<f32>(&device, config, channels, tx, failed.clone()),
+            SampleFormat::I16 => build::<i16>(&device, config, channels, tx, failed.clone()),
+            SampleFormat::I32 => build::<i32>(&device, config, channels, tx, failed.clone()),
+            SampleFormat::U16 => build::<u16>(&device, config, channels, tx, failed.clone()),
+            other => {
+                return Err(AudioError::Stream(format!(
+                    "unsupported sample format {other}"
+                )));
+            }
+        }?;
+        stream
+            .play()
+            .map_err(|e| AudioError::Stream(e.to_string()))?;
+        tracing::info!(
+            device = device
+                .description()
+                .map(|d| d.to_string())
+                .unwrap_or_default(),
+            rate,
+            channels,
+            ?format,
+            "microphone open"
+        );
+
+        self.rec = Some(Recording {
+            _stream: stream,
+            rx,
+            failed,
+            rate,
+            meter: LevelMeter::new(rate),
+            pcm: Vec::with_capacity(rate as usize * 15),
+        });
+        Ok(())
+    }
+
+    fn poll(&mut self) -> Result<Vec<Level>, AudioError> {
+        let Some(rec) = &mut self.rec else {
+            return Ok(Vec::new());
+        };
+        if rec.failed.load(Ordering::Relaxed) {
+            return Err(AudioError::Disconnected("the input stream stopped".into()));
+        }
+        let new = rec.drain().to_vec();
+        Ok(rec.meter.push(&new))
+    }
+
+    fn stop(&mut self) -> Vec<f32> {
+        let Some(mut rec) = self.rec.take() else {
+            return Vec::new();
+        };
+        rec.drain();
+        let Recording { pcm, rate, .. } = rec;
+        // The stream closed with `rec`.
+        match to_16k(&pcm, rate) {
+            Ok(out) => out,
+            Err(e) => {
+                tracing::error!("resampling failed: {e}");
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// Opens an input stream of sample type `T`, downmixing to mono `f32`.
+fn build<T>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    channels: usize,
+    mut tx: rtrb::Producer<f32>,
+    failed: Arc<AtomicBool>,
+) -> Result<cpal::Stream, AudioError>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    device
+        .build_input_stream::<T, _, _>(
+            config,
+            move |data: &[T], _| {
+                for frame in data.chunks_exact(channels) {
+                    let sum: f32 = frame.iter().map(|&s| f32::from_sample(s)).sum();
+                    // A full buffer means the runtime stalled: drop, never block
+                    // the audio thread.
+                    let _ = tx.push(sum / channels as f32);
+                }
+            },
+            move |e| {
+                tracing::error!("input stream error: {e}");
+                failed.store(true, Ordering::Relaxed);
+            },
+            None,
+        )
+        .map_err(|e| AudioError::Stream(e.to_string()))
+}
+
+/// Resamples mono audio at `rate` to [`SAMPLE_RATE`].
+fn to_16k(pcm: &[f32], rate: u32) -> Result<Vec<f32>, String> {
+    if rate == SAMPLE_RATE || pcm.is_empty() {
+        return Ok(pcm.to_vec());
+    }
+    let mut resampler = Fft::<f32>::new(
+        rate as usize,
+        SAMPLE_RATE as usize,
+        1024,
+        1,
+        FixedSync::Input,
+    )
+    .map_err(|e| e.to_string())?;
+    let input = InterleavedSlice::new(pcm, 1, pcm.len()).map_err(|e| e.to_string())?;
+    let output = resampler
+        .process_all(&input, pcm.len(), None)
+        .map_err(|e| e.to_string())?;
+    Ok((0..output.frames())
+        .map(|i| output.read_sample(0, i).unwrap_or(0.0))
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resamples_48k_to_16k() {
+        let tone: Vec<f32> = (0..48_000)
+            .map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5)
+            .collect();
+        let out = to_16k(&tone, 48_000).unwrap();
+        assert!(
+            (out.len() as i64 - 16_000).abs() <= 2,
+            "{} samples",
+            out.len()
+        );
+        let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!((0.45..0.55).contains(&peak), "peak {peak}");
+    }
+
+    #[test]
+    fn leaves_16k_alone() {
+        let pcm = vec![0.25; 100];
+        assert_eq!(to_16k(&pcm, 16_000).unwrap(), pcm);
+    }
+}

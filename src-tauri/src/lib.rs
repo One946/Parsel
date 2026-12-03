@@ -1,6 +1,8 @@
 //! Tauri shell around `parsel-core`: tray, windows, OS integration.
 
-mod engine;
+mod audio;
+mod dictation;
+mod insert;
 mod logging;
 
 use tauri::{
@@ -33,13 +35,14 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|_app, args, _cwd| {
             tracing::info!(?args, "second instance launched; keeping the running one");
         }))
+        .plugin(dictation::shortcut_plugin())
         .invoke_handler(specta.invoke_handler())
         .setup(move |app| {
             logging::init(app.path().app_log_dir()?)?;
             tracing::info!(version = %app.package_info().version, "Parsel started");
             specta.mount_events(app);
             build_tray(app)?;
-            engine::start();
+            dictation::start(app.handle())?;
             Ok(())
         })
         .run(tauri::generate_context!())
