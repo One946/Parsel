@@ -1,0 +1,455 @@
+//! The runtime: the Dettatura reducer wired to audio, Motore and Inserimento
+//! (#23), with fakes behind the four seams of #18.
+//!
+//! Time is virtual (`now` is passed in); the Motore and the Inserimento run on
+//! their real worker threads, and their answers are pumped by hand.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use parsel_core::audio::{AudioError, AudioSource, FRAME_MS, Level};
+use parsel_core::dictation::{
+    Beep, ErrorKind, Event, Indicator, InsertOutcome, Millis, Outcome, Settings,
+};
+use parsel_core::inserter::Inserter;
+use parsel_core::runtime::{Host, LoadError, Msg, Runtime, spawn_inserter, spawn_transcriber};
+use parsel_core::{TranscribeError, Transcriber, Transcript};
+
+// --- Fakes -----------------------------------------------------------------
+
+#[derive(Default)]
+struct Mic {
+    available: bool,
+    start_error: Option<AudioError>,
+    recording: bool,
+    /// Levels the next poll returns.
+    levels: Vec<Level>,
+    /// Error the next poll returns.
+    poll_error: Option<AudioError>,
+    /// What `stop` returns.
+    pcm: Vec<f32>,
+    starts: usize,
+}
+
+#[derive(Clone)]
+struct FakeAudio(Rc<RefCell<Mic>>);
+
+impl AudioSource for FakeAudio {
+    fn available(&mut self) -> bool {
+        self.0.borrow().available
+    }
+    fn start(&mut self) -> Result<(), AudioError> {
+        let mut mic = self.0.borrow_mut();
+        if let Some(e) = mic.start_error.clone() {
+            return Err(e);
+        }
+        mic.recording = true;
+        mic.starts += 1;
+        Ok(())
+    }
+    fn poll(&mut self) -> Result<Vec<Level>, AudioError> {
+        let mut mic = self.0.borrow_mut();
+        if let Some(e) = mic.poll_error.take() {
+            return Err(e);
+        }
+        Ok(std::mem::take(&mut mic.levels))
+    }
+    fn stop(&mut self) -> Vec<f32> {
+        let mut mic = self.0.borrow_mut();
+        mic.recording = false;
+        mic.pcm.clone()
+    }
+}
+
+/// What the host was asked to do, in order.
+#[derive(Debug, Clone, PartialEq)]
+enum Call {
+    Esc(bool),
+    Indicator(Option<Indicator>),
+    Beep(Beep),
+    ModelSettings,
+}
+
+#[derive(Clone, Default)]
+struct FakeHost(Rc<RefCell<Vec<Call>>>);
+
+impl FakeHost {
+    fn take(&self) -> Vec<Call> {
+        std::mem::take(&mut self.0.borrow_mut())
+    }
+    fn last_indicator(&self) -> Option<Option<Indicator>> {
+        self.0.borrow().iter().rev().find_map(|c| match c {
+            Call::Indicator(i) => Some(*i),
+            _ => None,
+        })
+    }
+}
+
+impl Host for FakeHost {
+    fn capture_esc(&mut self, capture: bool) {
+        self.0.borrow_mut().push(Call::Esc(capture));
+    }
+    fn show_indicator(&mut self, indicator: Option<Indicator>) {
+        self.0.borrow_mut().push(Call::Indicator(indicator));
+    }
+    fn beep(&mut self, beep: Beep) {
+        self.0.borrow_mut().push(Call::Beep(beep));
+    }
+    fn open_model_settings(&mut self) {
+        self.0.borrow_mut().push(Call::ModelSettings);
+    }
+}
+
+/// Answers with the next text of a script, after the gate lets it through.
+struct FakeMotore {
+    texts: Vec<&'static str>,
+    gate: Option<Receiver<()>>,
+    heard: Arc<Mutex<Vec<usize>>>,
+}
+
+impl Transcriber for FakeMotore {
+    fn transcribe(
+        &mut self,
+        pcm: &[f32],
+        _language: Option<&str>,
+    ) -> Result<Transcript, TranscribeError> {
+        if let Some(gate) = &self.gate {
+            gate.recv().unwrap();
+        }
+        self.heard.lock().unwrap().push(pcm.len());
+        Ok(Transcript {
+            text: self.texts.remove(0).to_owned(),
+            language: None,
+        })
+    }
+}
+
+struct FakeInserter(Arc<Mutex<Vec<String>>>);
+
+impl Inserter for FakeInserter {
+    fn insert(&mut self, text: &str) -> InsertOutcome {
+        self.0.lock().unwrap().push(text.to_owned());
+        InsertOutcome::Inserted
+    }
+}
+
+// --- Harness ---------------------------------------------------------------
+
+struct Rig {
+    rt: Runtime<FakeAudio, FakeHost>,
+    rx: Receiver<Msg>,
+    mic: Rc<RefCell<Mic>>,
+    host: FakeHost,
+    heard: Arc<Mutex<Vec<usize>>>,
+    inserted: Arc<Mutex<Vec<String>>>,
+}
+
+struct Options {
+    texts: Vec<&'static str>,
+    gate: Option<Receiver<()>>,
+    model_missing: bool,
+    mic_available: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            texts: vec!["ciao mondo"],
+            gate: None,
+            model_missing: false,
+            mic_available: true,
+        }
+    }
+}
+
+fn rig(opts: Options) -> Rig {
+    let (tx, rx) = mpsc::channel();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let inserted = Arc::new(Mutex::new(Vec::new()));
+
+    let motore = FakeMotore {
+        texts: opts.texts,
+        gate: opts.gate,
+        heard: heard.clone(),
+    };
+    let missing = opts.model_missing;
+    let transcribe = spawn_transcriber(
+        move || {
+            if missing {
+                Err(LoadError::Missing("model.gguf".into()))
+            } else {
+                Ok(Box::new(motore) as Box<dyn Transcriber>)
+            }
+        },
+        None,
+        tx.clone(),
+    );
+    let sink = inserted.clone();
+    let insert = spawn_inserter(move || FakeInserter(sink), tx.clone());
+
+    let mic = Rc::new(RefCell::new(Mic {
+        available: opts.mic_available,
+        pcm: vec![0.1; 16_000],
+        ..Default::default()
+    }));
+    let host = FakeHost::default();
+    let rt = Runtime::new(
+        Settings::default(),
+        FakeAudio(mic.clone()),
+        host.clone(),
+        transcribe,
+        insert,
+    );
+    let mut rig = Rig {
+        rt,
+        rx,
+        mic,
+        host,
+        heard,
+        inserted,
+    };
+    // The loader reports the Motore's status first.
+    rig.pump(0);
+    rig.host.take();
+    rig
+}
+
+impl Rig {
+    /// Handles the next message from the workers.
+    fn pump(&mut self, now: Millis) {
+        let msg = self
+            .rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("no message from the workers");
+        assert!(self.rt.handle(now, msg));
+    }
+
+    fn event(&mut self, now: Millis, event: Event) {
+        assert!(self.rt.handle(now, Msg::Event(event)));
+    }
+
+    /// Feeds `ms` of voiced audio, polled at `now`.
+    fn speak(&mut self, now: Millis, ms: Millis) {
+        let frames = ms / FRAME_MS;
+        self.mic.borrow_mut().levels = vec![
+            Level {
+                ms: FRAME_MS,
+                voiced: true
+            };
+            frames as usize
+        ];
+        self.rt.tick(now);
+    }
+
+    fn inserted(&self) -> Vec<String> {
+        self.inserted.lock().unwrap().clone()
+    }
+
+    /// Nothing more comes from the workers.
+    fn quiet(&self) {
+        assert!(
+            self.rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "unexpected message from the workers"
+        );
+    }
+}
+
+// --- Scenarios -------------------------------------------------------------
+
+#[test]
+fn hold_records_transcribes_and_pastes() {
+    let mut r = rig(Options::default());
+
+    r.event(0, Event::KeyDown);
+    assert!(r.mic.borrow().recording);
+    assert_eq!(
+        r.host.take(),
+        vec![
+            Call::Esc(true),
+            Call::Beep(Beep::Start),
+            Call::Indicator(Some(Indicator::Listening {
+                latched: false,
+                seconds_left: None
+            })),
+        ]
+    );
+
+    r.speak(900, 900);
+    r.event(1000, Event::KeyUp);
+    assert!(!r.mic.borrow().recording);
+    assert_eq!(r.host.last_indicator(), Some(Some(Indicator::Transcribing)));
+
+    r.pump(1500); // transcript
+    r.pump(1600); // insert result
+    assert_eq!(r.inserted(), vec!["ciao mondo"]);
+    assert_eq!(*r.heard.lock().unwrap(), vec![16_000]);
+    let calls = r.host.take();
+    assert!(calls.contains(&Call::Esc(false)));
+    assert_eq!(
+        calls.last(),
+        Some(&Call::Indicator(Some(Indicator::Outcome(
+            Outcome::Inserted
+        ))))
+    );
+
+    // The outcome goes away on a later tick.
+    r.rt.tick(3000);
+    assert_eq!(r.host.last_indicator(), Some(None));
+}
+
+#[test]
+fn tap_latches_and_second_press_stops() {
+    let mut r = rig(Options::default());
+
+    r.event(0, Event::KeyDown);
+    r.event(100, Event::KeyUp);
+    assert!(r.mic.borrow().recording, "a tap keeps recording");
+    r.speak(2000, 1500);
+    r.event(2100, Event::KeyDown);
+    assert!(!r.mic.borrow().recording);
+    r.event(2200, Event::KeyUp);
+
+    r.pump(2500);
+    r.pump(2600);
+    assert_eq!(r.inserted(), vec!["ciao mondo"]);
+}
+
+#[test]
+fn esc_drops_a_running_transcription_and_its_late_result() {
+    let (open, gate) = mpsc::channel();
+    let mut r = rig(Options {
+        texts: vec!["vecchio", "nuovo"],
+        gate: Some(gate),
+        ..Default::default()
+    });
+
+    r.event(0, Event::KeyDown);
+    r.speak(900, 900);
+    r.event(1000, Event::KeyUp);
+    r.event(1200, Event::Esc);
+    assert_eq!(
+        r.host.last_indicator(),
+        Some(Some(Indicator::Outcome(Outcome::Cancelled)))
+    );
+
+    // A new Dettatura reaches Transcribing before the old result comes back.
+    r.event(3000, Event::KeyDown);
+    r.speak(3900, 900);
+    r.event(4000, Event::KeyUp);
+    open.send(()).unwrap();
+    open.send(()).unwrap();
+    r.pump(4500); // "vecchio": stale, dropped
+    assert!(r.inserted().is_empty());
+    r.pump(4600); // "nuovo"
+    r.pump(4700); // insert result
+    assert_eq!(r.inserted(), vec!["nuovo"]);
+}
+
+#[test]
+fn esc_while_listening_discards_the_recording() {
+    let mut r = rig(Options::default());
+
+    r.event(0, Event::KeyDown);
+    r.speak(900, 900);
+    r.event(1000, Event::Esc);
+    assert!(!r.mic.borrow().recording);
+    r.event(1100, Event::KeyUp);
+    r.quiet();
+    assert!(r.inserted().is_empty());
+}
+
+#[test]
+fn silence_is_not_transcribed() {
+    let mut r = rig(Options::default());
+
+    r.event(0, Event::KeyDown);
+    r.mic.borrow_mut().levels = vec![
+        Level {
+            ms: FRAME_MS,
+            voiced: false
+        };
+        40
+    ];
+    r.rt.tick(1200);
+    r.event(1200, Event::KeyUp);
+    assert_eq!(
+        r.host.last_indicator(),
+        Some(Some(Indicator::Outcome(Outcome::Silence)))
+    );
+    r.quiet();
+    assert!(r.heard.lock().unwrap().is_empty());
+}
+
+#[test]
+fn no_microphone_then_plugged_in() {
+    let mut r = rig(Options {
+        mic_available: false,
+        ..Default::default()
+    });
+
+    r.event(0, Event::KeyDown);
+    r.event(100, Event::KeyUp);
+    assert_eq!(r.mic.borrow().starts, 0);
+    assert_eq!(
+        r.host.last_indicator(),
+        Some(Some(Indicator::Outcome(Outcome::Error(
+            ErrorKind::NoMicrophone
+        ))))
+    );
+
+    r.mic.borrow_mut().available = true;
+    r.event(5000, Event::KeyDown);
+    assert!(r.mic.borrow().recording);
+}
+
+#[test]
+fn microphone_that_fails_to_open() {
+    let mut r = rig(Options::default());
+    r.mic.borrow_mut().start_error = Some(AudioError::Stream("busy".into()));
+
+    r.event(0, Event::KeyDown);
+    let calls = r.host.take();
+    assert!(calls.contains(&Call::Esc(false)), "{calls:?}");
+    assert_eq!(
+        calls.last(),
+        Some(&Call::Indicator(Some(Indicator::Outcome(Outcome::Error(
+            ErrorKind::MicUnplugged
+        )))))
+    );
+}
+
+#[test]
+fn microphone_unplugged_mid_dictation_keeps_what_was_said() {
+    let mut r = rig(Options::default());
+
+    r.event(0, Event::KeyDown);
+    r.speak(900, 900);
+    r.mic.borrow_mut().poll_error = Some(AudioError::Disconnected("gone".into()));
+    r.rt.tick(1000);
+    assert!(!r.mic.borrow().recording);
+
+    r.pump(1500);
+    r.pump(1600);
+    assert_eq!(r.inserted(), vec!["ciao mondo"]);
+}
+
+#[test]
+fn missing_model_opens_the_model_settings() {
+    let mut r = rig(Options {
+        model_missing: true,
+        ..Default::default()
+    });
+
+    r.event(0, Event::KeyDown);
+    assert!(!r.mic.borrow().recording);
+    assert!(r.host.take().contains(&Call::ModelSettings));
+}
+
+#[test]
+fn shutdown_stops_the_loop() {
+    let mut r = rig(Options::default());
+    assert!(!r.rt.handle(0, Msg::Shutdown));
+}

@@ -35,8 +35,13 @@ impl Backend {
         }
     }
 
+    /// From a backend name ("cuda") or a device name ("CUDA0", "Vulkan1"):
+    /// a loaded model reports the latter.
     fn from_native(name: &str) -> Option<Self> {
-        match name {
+        let name = name
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .to_ascii_lowercase();
+        match name.as_str() {
             "cuda" => Some(Backend::Cuda),
             "vulkan" => Some(Backend::Vulkan),
             "metal" => Some(Backend::Metal),
@@ -174,5 +179,19 @@ impl Transcriber for Engine {
             text: result.text.trim().to_owned(),
             language: result.language,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Backend;
+
+    #[test]
+    fn backend_from_backend_or_device_name() {
+        assert_eq!(Backend::from_native("cuda"), Some(Backend::Cuda));
+        assert_eq!(Backend::from_native("CUDA0"), Some(Backend::Cuda));
+        assert_eq!(Backend::from_native("Vulkan1"), Some(Backend::Vulkan));
+        assert_eq!(Backend::from_native("MTL0"), None);
+        assert_eq!(Backend::from_native("CPU"), Some(Backend::Cpu));
     }
 }
