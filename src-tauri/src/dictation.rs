@@ -18,12 +18,16 @@ use tauri_plugin_global_shortcut::{
 };
 
 use crate::audio::CpalSource;
-use crate::insert::PasteInserter;
+use crate::insert;
+use parsel_core::insertion::{InsertMode, InsertSettings};
 
 /// The Dettatura hotkey (#6). Configurable with the settings (#26).
 const HOTKEY: Code = Code::Pause;
 /// Overrides the model path, until model management (#27).
 const MODEL_ENV: &str = "PARSEL_MODEL";
+/// Overrides the Inserimento mode (`paste`, `type`, `clipboard-only`), until
+/// the settings (#26).
+const INSERT_MODE_ENV: &str = "PARSEL_INSERT_MODE";
 /// The default model of #14, in the models folder of #14.
 const MODEL_FILE: &str = "whisper-large-v3-turbo-Q8_0.gguf";
 
@@ -54,7 +58,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
 
     let model = model_path(app)?;
     let transcribe = runtime::spawn_transcriber(move || load_motore(&model), None, tx.clone());
-    let insert = runtime::spawn_inserter(PasteInserter::new, tx);
+    let insert = runtime::spawn_inserter(|| insert::inserimento(insert_settings()), tx);
 
     let handle = app.clone();
     std::thread::Builder::new()
@@ -80,6 +84,20 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         Err(e) => tracing::error!(key = ?HOTKEY, "hotkey unavailable: {e}"),
     }
     Ok(())
+}
+
+/// The Inserimento settings: the defaults, with [`INSERT_MODE_ENV`].
+fn insert_settings() -> InsertSettings {
+    let mut settings = InsertSettings::default();
+    if let Ok(mode) = std::env::var(INSERT_MODE_ENV) {
+        settings.mode = match mode.as_str() {
+            "type" => InsertMode::Type,
+            "clipboard-only" => InsertMode::ClipboardOnly,
+            _ => InsertMode::Paste,
+        };
+    }
+    tracing::info!(?settings, "Inserimento");
+    settings
 }
 
 fn model_path(app: &AppHandle) -> tauri::Result<PathBuf> {

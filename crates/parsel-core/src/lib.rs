@@ -10,6 +10,7 @@ pub mod dictation;
 #[cfg(feature = "engine")]
 pub mod engine;
 pub mod inserter;
+pub mod insertion;
 pub mod runtime;
 pub mod transcriber;
 

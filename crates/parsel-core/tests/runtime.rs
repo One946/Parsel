@@ -130,7 +130,7 @@ impl Transcriber for FakeMotore {
 struct FakeInserter(Arc<Mutex<Vec<String>>>);
 
 impl Inserter for FakeInserter {
-    fn insert(&mut self, text: &str) -> InsertOutcome {
+    fn insert(&mut self, _now: parsel_core::dictation::Millis, text: &str) -> InsertOutcome {
         self.0.lock().unwrap().push(text.to_owned());
         InsertOutcome::Inserted
     }

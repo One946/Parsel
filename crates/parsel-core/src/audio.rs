@@ -45,10 +45,11 @@ pub enum AudioError {
 /// Length of one [`Level`] frame.
 pub const FRAME_MS: Millis = 30;
 
-/// RMS above which a frame counts as voiced: -40 dBFS. A quiet room on a
-/// laptop microphone sits around -55 to -50 dBFS; normal speech at arm's
-/// length is well above -35.
-pub const VOICE_RMS: f32 = 0.01;
+/// RMS above which a frame counts as voiced: -50 dBFS. A quiet room on a
+/// laptop microphone sits around -55 dBFS or below; a headset microphone at
+/// normal gain peaks around -33 dBFS on speech, so -40 missed most of a short
+/// phrase.
+pub const VOICE_RMS: f32 = 0.003;
 
 /// Splits a stream of mono samples into [`FRAME_MS`] frames and tells which
 /// are voiced. Samples that do not fill a frame wait for the next push.

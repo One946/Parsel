@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
-const DEFAULT_FILTER: &str = "info,parsel=debug,parsel_lib=debug,parsel_core=debug";
+const DEFAULT_FILTER: &str =
+    "info,parsel=debug,parsel_lib=debug,parsel_core=debug,parsel_win32=debug";
 const KEEP_DAYS: usize = 7;
 
 pub fn init(dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {

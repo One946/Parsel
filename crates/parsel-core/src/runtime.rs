@@ -123,7 +123,7 @@ where
 }
 
 /// Starts the Inserimento worker. `make` builds the [`Inserter`] on the
-/// worker thread.
+/// worker thread, so it may own thread-bound resources (a clipboard window).
 pub fn spawn_inserter<I, F>(make: F, tx: Sender<Msg>) -> Sender<String>
 where
     I: Inserter,
@@ -134,13 +134,28 @@ where
         .name("inserimento".into())
         .spawn(move || {
             let mut inserter = make();
-            for text in rx {
-                let outcome = inserter.insert(&text);
-                tracing::info!(chars = text.chars().count(), ?outcome, "inserted");
-                if tx.send(Msg::Inserted(outcome)).is_err() {
-                    break;
+            let origin = Instant::now();
+            let now = || origin.elapsed().as_millis() as Millis;
+            let mut due: Option<Millis> = None;
+            loop {
+                let received = match due {
+                    Some(at) => rx.recv_timeout(Duration::from_millis(at.saturating_sub(now()))),
+                    None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                };
+                match received {
+                    Ok(text) => {
+                        let outcome = inserter.insert(now(), &text);
+                        tracing::info!(chars = text.chars().count(), ?outcome, "inserted");
+                        if tx.send(Msg::Inserted(outcome)).is_err() {
+                            break;
+                        }
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
                 }
+                due = inserter.poll(now());
             }
+            inserter.flush();
         })
         .expect("spawn inserimento thread");
     texts
@@ -155,6 +170,9 @@ pub struct Runtime<A: AudioSource, H: Host> {
     transcribe: Sender<TranscribeJob>,
     insert: Sender<String>,
     recording: bool,
+    /// Voiced and total audio of the current recording, for the log.
+    voiced_ms: Millis,
+    heard_ms: Millis,
     /// The last recording, until it is transcribed.
     pcm: Vec<f32>,
     /// Id of the transcription whose result is awaited. Bumped on cancel, so
@@ -179,6 +197,8 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
             transcribe,
             insert,
             recording: false,
+            voiced_ms: 0,
+            heard_ms: 0,
             pcm: Vec::new(),
             job: 0,
         }
@@ -232,6 +252,10 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
             match self.audio.poll() {
                 Ok(levels) => {
                     for l in levels {
+                        self.heard_ms += l.ms;
+                        if l.voiced {
+                            self.voiced_ms += l.ms;
+                        }
                         self.dispatch(
                             now,
                             Event::AudioLevel {
@@ -297,6 +321,8 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
         match effect {
             Effect::StartRecording => {
                 self.pcm.clear();
+                self.voiced_ms = 0;
+                self.heard_ms = 0;
                 match self.audio.start() {
                     Ok(()) => self.recording = true,
                     Err(e) => {
@@ -309,6 +335,11 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
                 if self.recording {
                     self.pcm = self.audio.stop();
                     self.recording = false;
+                    tracing::info!(
+                        heard_ms = self.heard_ms,
+                        voiced_ms = self.voiced_ms,
+                        "recording stopped"
+                    );
                 }
             }
             Effect::Transcribe => {
