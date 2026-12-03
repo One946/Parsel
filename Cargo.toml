@@ -13,6 +13,14 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# Build-script dependencies get the same profile as dev. By default cargo
+# builds them without debuginfo under `cargo check`/`clippy`, but shares them
+# with runtime deps (dev profile) under `cargo build`/`test`. The two
+# profiles give transcribe-cpp-sys's build script different hashes, so it
+# re-runs and recompiles ggml-cuda between clippy and test: ~1 h on CI.
+[profile.dev.build-override]
+debug = true
+
 [profile.release]
 opt-level = "s"
 lto = true

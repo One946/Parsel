@@ -4,3 +4,5 @@ node_modules/
 *.log
 .DS_Store
 /src-tauri/gen/
+/src-tauri/transcribe-libs/
+/.smoke/

@@ -5,3 +5,8 @@
 //! It must not depend on Tauri, so it can be tested without a window system.
 
 pub mod dictation;
+#[cfg(feature = "engine")]
+pub mod engine;
+pub mod transcriber;
+
+pub use transcriber::{TranscribeError, Transcriber, Transcript};

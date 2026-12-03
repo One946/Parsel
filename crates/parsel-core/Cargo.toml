@@ -5,7 +5,31 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# The real Motore, backed by transcribe-cpp. Without it the core builds with
+# no native code, and only the `Transcriber` trait is available.
+engine = ["dep:transcribe-cpp"]
+# Backend modules loaded at runtime (Windows, Linux). See ADR 0001.
+dynamic-backends = ["engine", "transcribe-cpp/dynamic-backends"]
+cuda = ["engine", "transcribe-cpp/cuda"]
+vulkan = ["engine", "transcribe-cpp/vulkan"]
+metal = ["engine", "transcribe-cpp/metal"]
+
 [dependencies]
+thiserror = "2"
+tracing = "0.1"
+transcribe-cpp = { version = "0.5.2", default-features = false, optional = true }
+
+[dev-dependencies]
+hound = "3"
+
+[[example]]
+name = "engine-bench"
+required-features = ["engine"]
+
+[[test]]
+name = "engine_smoke"
+required-features = ["engine"]
 
 [lints]
 workspace = true
