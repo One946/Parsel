@@ -1,6 +1,5 @@
 //! Tauri shell around `parsel-core`: tray, windows, OS integration.
 
-mod audio;
 mod dictation;
 mod hotkey;
 mod i18n;

@@ -1,0 +1,1 @@
+Il container Docker non parte perché la variabile d'ambiente DATABASE_URL non è impostata nel file di deploy.

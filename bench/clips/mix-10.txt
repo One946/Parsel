@@ -1,0 +1,1 @@
+Configura Tauri per fare il build anche su macOS, e verifica che il backend Metal venga caricato al posto di CUDA.

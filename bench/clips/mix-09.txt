@@ -1,0 +1,1 @@
+Il frontend in Svelte mostra uno spinner infinito: probabilmente la promise non viene mai risolta quando il WebSocket si chiude.

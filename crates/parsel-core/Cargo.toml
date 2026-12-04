@@ -16,8 +16,13 @@ vulkan = ["engine", "transcribe-cpp/vulkan"]
 metal = ["engine", "transcribe-cpp/metal"]
 # TypeScript types of the settings, for the UI's generated bindings.
 specta = ["dep:specta"]
+# The real microphone (`mic::CpalSource`), for the app and parsel-bench.
+mic = ["dep:cpal", "dep:rubato", "dep:rtrb"]
 
 [dependencies]
+cpal = { version = "0.18", optional = true }
+rubato = { version = "5", optional = true }
+rtrb = { version = "0.4", optional = true }
 fs4 = "1.1.1"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11.3"
@@ -32,10 +37,6 @@ ureq = "3.5.2"
 [dev-dependencies]
 hound = "3"
 tempfile = "3"
-
-[[example]]
-name = "engine-bench"
-required-features = ["engine"]
 
 [[test]]
 name = "engine_smoke"

@@ -1,5 +1,7 @@
-//! The microphone: cpal capture, a lock-free ring buffer to the runtime
-//! thread, and rubato down to the Motore's 16 kHz (#5, #23).
+//! The microphone: cpal capture, a lock-free ring buffer to the polling
+//! thread, and rubato down to the Motore's 16 kHz (#5, #23). Behind the `mic`
+//! feature: the app records with it, and so does `parsel-bench record` (#28),
+//! so the reference clips go through the same capture as a Dettatura.
 //!
 //! The stream is opened at the start of each Dettatura and closed at the end,
 //! so the OS shows the microphone in use only while recording.
@@ -7,9 +9,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::audio::{AudioError, AudioSource, FRAME_MS, Level, LevelMeter, SAMPLE_RATE};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
-use parsel_core::audio::{AudioError, AudioSource, FRAME_MS, Level, LevelMeter, SAMPLE_RATE};
 use rubato::audioadapter::Adapter;
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};

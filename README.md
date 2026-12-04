@@ -53,12 +53,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-The Motore smoke test runs only when `PARSEL_SMOKE_MODEL` (a Whisper GGUF, e.g. base Q5_K_M) and `PARSEL_SMOKE_AUDIO` (whisper.cpp's `samples/jfk.wav`) are set. To measure latency on one clip:
-
-```sh
-cargo run --release -p parsel-core --features cuda,vulkan,dynamic-backends \
-  --example engine-bench -- <model.gguf> <clip.wav> [cuda|vulkan|metal|cpu] [runs]
-```
+The Motore smoke test runs only when `PARSEL_SMOKE_MODEL` (a Whisper GGUF, e.g. base Q5_K_M) and `PARSEL_SMOKE_AUDIO` (whisper.cpp's `samples/jfk.wav`) are set. Quality and latency are measured on the reference audio set with `cargo run --release -p parsel-bench`: see [`bench/README.md`](bench/README.md).
 
 Logs are written to the OS log directory for `dev.parsel.app` (on Windows, `%LOCALAPPDATA%\dev.parsel.app\logs`). `RUST_LOG` overrides the level.
 

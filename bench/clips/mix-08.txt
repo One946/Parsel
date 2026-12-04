@@ -1,0 +1,1 @@
+Scrivi un endpoint REST che restituisce la lista degli utenti in JSON, con la paginazione e un rate limit per ogni API key.

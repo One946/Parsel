@@ -2908,8 +2908,6 @@ dependencies = [
  "enigo",
  "parsel-core",
  "parsel-win32",
- "rtrb",
- "rubato",
  "serde",
  "serde_json",
  "specta",
@@ -2932,6 +2930,7 @@ dependencies = [
 name = "parsel-bench"
 version = "0.1.0"
 dependencies = [
+ "hound",
  "parsel-core",
  "serde",
  "serde_json",
@@ -2942,8 +2941,11 @@ dependencies = [
 name = "parsel-core"
 version = "0.1.0"
 dependencies = [
+ "cpal",
  "fs4",
  "hound",
+ "rtrb",
+ "rubato",
  "serde",
  "sha2",
  "specta",

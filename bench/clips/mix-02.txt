@@ -1,0 +1,1 @@
+Il test di integrazione fallisce solo in CI. Controlla i log di GitHub Actions e dimmi qual è il primo errore.

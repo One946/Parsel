@@ -1,0 +1,1 @@
+Fai il refactoring di questa funzione: estrai la logica di parsing in un modulo separato e aggiungi gli unit test.

@@ -621,3 +621,12 @@ fn busy_from_the_recording_to_the_insertion() {
     let (s, _) = reduce(s, 3600, InsertResult(InsertOutcome::Inserted));
     assert!(!s.busy(), "showing the outcome");
 }
+
+#[test]
+fn gate_matches_the_thresholds() {
+    use parsel_core::dictation::{MIN_AUDIO_MS, MIN_VOICE_MS, gate};
+    assert_eq!(gate(MIN_AUDIO_MS - 1, 10_000), Some(Outcome::TooShort));
+    assert_eq!(gate(MIN_AUDIO_MS, MIN_VOICE_MS - 1), Some(Outcome::Silence));
+    assert_eq!(gate(MIN_AUDIO_MS, MIN_VOICE_MS), None);
+    assert_eq!(gate(10_000, 0), Some(Outcome::Silence));
+}
