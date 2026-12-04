@@ -13,6 +13,13 @@ export default defineConfig({
   envPrefix: ['VITE_', 'TAURI_ENV_'],
   build: {
     target: 'es2022',
+    // Two pages: the settings window and the resident Indicatore (#25).
+    rolldownOptions: {
+      input: {
+        main: 'index.html',
+        indicator: 'indicator.html',
+      },
+    },
   },
   test: {
     passWithNoTests: true,

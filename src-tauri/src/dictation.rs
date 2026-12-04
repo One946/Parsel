@@ -19,8 +19,9 @@ use tauri_plugin_global_shortcut::{
 };
 
 use crate::audio::CpalSource;
+use crate::sounds::Sounds;
 use crate::tray::{self, MotoreStatus};
-use crate::{hotkey, insert, window};
+use crate::{hotkey, indicator, insert, window};
 
 /// Overrides the model path, until model management (#27).
 const MODEL_ENV: &str = "PARSEL_MODEL";
@@ -68,7 +69,10 @@ pub fn start(app: &AppHandle, config: Config) -> tauri::Result<()> {
         .name("dettatura".into())
         .spawn(move || {
             // cpal streams are not `Send`: the microphone lives on this thread.
-            let host = AppHost { app: handle };
+            let host = AppHost {
+                app: handle,
+                sounds: Sounds::start(),
+            };
             Runtime::new(config, CpalSource::default(), host, transcribe, insert).run(rx);
         })?;
     Ok(())
@@ -154,10 +158,10 @@ fn model_label(model: &Path) -> String {
     }
 }
 
-/// The app side of the runtime. Until the Indicatore and the sounds (#25),
-/// both are log lines.
+/// The app side of the runtime: `Esc`, the Indicatore, the beeps.
 struct AppHost {
     app: AppHandle,
+    sounds: Sounds,
 }
 
 impl Host for AppHost {
@@ -181,10 +185,12 @@ impl Host for AppHost {
             Some(i) => tracing::info!(indicator = ?i, "Indicatore"),
             None => tracing::info!("Indicatore hidden"),
         }
+        indicator::show(&self.app, indicator);
     }
 
     fn beep(&mut self, beep: Beep) {
-        tracing::info!(?beep, "beep");
+        tracing::debug!(?beep, "beep");
+        self.sounds.beep(beep);
     }
 
     fn open_model_settings(&mut self) {

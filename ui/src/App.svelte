@@ -1,6 +1,6 @@
 <script lang="ts">
-  // One page for Parsel's windows. Only the settings window (#26) for now;
-  // the Indicatore (#25) will get its own branch on the window's label.
+  // The settings window (#26). The Indicatore (#25) has its own page,
+  // indicator.html.
   import Settings from './Settings.svelte'
 </script>
 
