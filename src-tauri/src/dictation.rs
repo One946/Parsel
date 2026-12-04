@@ -4,29 +4,29 @@
 //! Threads: the runtime owns the state and the microphone; the Motore loads
 //! the model and transcribes on its own thread; the Inserimento pastes on
 //! another. The global-shortcut handler only forwards key events.
+//!
+//! The model comes from model management (#27): the active one if it is
+//! downloaded, else none, and the Motore reports "Modello non scaricato".
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
+use std::time::Duration;
 
 use parsel_core::Transcriber;
 use parsel_core::dictation::{Beep, Event, Indicator};
 use parsel_core::engine::{self, Engine};
 use parsel_core::insertion::InsertSettings;
-use parsel_core::runtime::{self, Config, Host, LoadError, Msg, Runtime};
+use parsel_core::runtime::{self, Config, Host, LoadError, Loader, Msg, Runtime};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{
     Code, GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState,
 };
 
 use crate::audio::CpalSource;
+use crate::models::{self, EngineInfo};
 use crate::sounds::Sounds;
 use crate::tray::{self, MotoreStatus};
 use crate::{hotkey, indicator, insert, window};
-
-/// Overrides the model path, until model management (#27).
-const MODEL_ENV: &str = "PARSEL_MODEL";
-/// The default model of #14, in the models folder of #14.
-const MODEL_FILE: &str = "whisper-large-v3-turbo-Q8_0.gguf";
 
 /// The runtime's inbox, for the shortcut handler and the settings.
 struct Inbox(Sender<Msg>);
@@ -53,14 +53,25 @@ pub fn shortcut_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
-/// Starts the Motore, the Inserimento and the runtime with `config`.
-pub fn start(app: &AppHandle, config: Config) -> tauri::Result<()> {
+/// Starts the Motore with `model` (`None`: not downloaded), the Inserimento
+/// and the runtime with `config`.
+pub fn start(
+    app: &AppHandle,
+    config: Config,
+    model: Option<PathBuf>,
+    unload_after: Option<Duration>,
+) -> tauri::Result<()> {
     let (tx, rx) = mpsc::channel();
     app.manage(Inbox(tx.clone()));
 
-    let model = model_path(app)?;
-    let loader = app.clone();
-    let transcribe = runtime::spawn_transcriber(move || load_motore(&loader, &model), tx.clone());
+    if model.is_none() {
+        tray::set_status(app, MotoreStatus::NoModel);
+    }
+    let loader = AppLoader {
+        app: app.clone(),
+        init_error: None,
+    };
+    let motore = runtime::spawn_motore(loader, model, unload_after, tx.clone());
     // The settings come with each text; these are only the starting ones.
     let insert = runtime::spawn_inserter(|| insert::inserimento(InsertSettings::default()), tx);
 
@@ -73,88 +84,105 @@ pub fn start(app: &AppHandle, config: Config) -> tauri::Result<()> {
                 app: handle,
                 sounds: Sounds::start(),
             };
-            Runtime::new(config, CpalSource::default(), host, transcribe, insert).run(rx);
+            Runtime::new(config, CpalSource::default(), host, motore, insert).run(rx);
         })?;
     Ok(())
 }
 
+fn send(app: &AppHandle, msg: Msg) {
+    if let Some(inbox) = app.try_state::<Inbox>() {
+        let _ = inbox.0.send(msg);
+    }
+}
+
 /// Applies changed settings from the next Dettatura.
 pub fn configure(app: &AppHandle, config: Config) {
-    if let Some(inbox) = app.try_state::<Inbox>() {
-        let _ = inbox.0.send(Msg::Configure(config));
+    send(app, Msg::Configure(config));
+}
+
+/// Switches the Motore to `model` once the Dettatura in progress is over.
+pub fn use_model(app: &AppHandle, model: Option<PathBuf>) {
+    if model.is_none() {
+        tray::set_status(app, MotoreStatus::NoModel);
+    }
+    send(app, Msg::UseModel(model));
+}
+
+/// Changes how long the model stays in memory without a Dettatura.
+pub fn unload_after(app: &AppHandle, after: Option<Duration>) {
+    send(app, Msg::UnloadAfter(after));
+}
+
+/// Registers the compute backends, then loads models, on the Motore thread:
+/// CUDA's module and the model take a few seconds.
+struct AppLoader {
+    app: AppHandle,
+    /// No backend could be registered: nothing will load.
+    init_error: Option<String>,
+}
+
+impl Loader for AppLoader {
+    fn init(&mut self) {
+        if let Err(e) = engine::init_backends() {
+            tracing::error!("no compute backend: {e}");
+            self.init_error = Some(e.to_string());
+            return;
+        }
+        let devices = engine::devices();
+        for d in &devices {
+            tracing::info!(
+                kind = %d.kind,
+                name = %d.name,
+                memory_mb = d.memory_total / (1024 * 1024),
+                "engine device: {}",
+                d.description
+            );
+        }
+        let nvidia = devices
+            .iter()
+            .any(|d| d.kind != "cpu" && d.description.to_ascii_lowercase().contains("nvidia"));
+        let backend = engine::preferred_backend();
+        tracing::info!(%backend, nvidia, "Motore backends registered");
+        models::engine_started(&self.app, EngineInfo { backend, nvidia });
+    }
+
+    fn load(&mut self, model: &Path) -> Result<Box<dyn Transcriber>, LoadError> {
+        tray::set_status(&self.app, MotoreStatus::Loading);
+        if let Some(e) = &self.init_error {
+            tray::set_status(&self.app, MotoreStatus::Failed);
+            return Err(LoadError::Failed(format!("no compute backend: {e}")));
+        }
+        if !model.is_file() {
+            tray::set_status(&self.app, MotoreStatus::NoModel);
+            return Err(LoadError::Missing(model.to_owned()));
+        }
+        match Engine::load(model, None) {
+            Ok(engine) => {
+                models::engine_backend(&self.app, engine.backend());
+                tray::set_status(
+                    &self.app,
+                    MotoreStatus::Ready {
+                        backend: backend_label(engine.backend()).into(),
+                        model: models::name_for(model),
+                    },
+                );
+                Ok(Box::new(engine))
+            }
+            Err(e) => {
+                tray::set_status(&self.app, MotoreStatus::Failed);
+                models::mark_corrupt(&self.app, model);
+                Err(LoadError::Failed(e.to_string()))
+            }
+        }
     }
 }
 
-fn model_path(app: &AppHandle) -> tauri::Result<PathBuf> {
-    if let Some(path) = std::env::var_os(MODEL_ENV) {
-        return Ok(path.into());
-    }
-    Ok(app
-        .path()
-        .app_local_data_dir()?
-        .join("models")
-        .join(MODEL_FILE))
-}
-
-/// Registers the compute backends and loads the model. Runs on the Motore
-/// thread: CUDA's module and the model take a few seconds.
-fn load_motore(app: &AppHandle, model: &Path) -> Result<Box<dyn Transcriber>, LoadError> {
-    let result = try_load_motore(model);
-    let status = match &result {
-        Ok((_, status)) => status.clone(),
-        Err(LoadError::Missing(_)) => MotoreStatus::NoModel,
-        Err(LoadError::Failed(_)) => MotoreStatus::Failed,
-    };
-    tray::set_status(app, status);
-    result.map(|(engine, _)| engine)
-}
-
-fn try_load_motore(model: &Path) -> Result<(Box<dyn Transcriber>, MotoreStatus), LoadError> {
-    if let Err(e) = engine::init_backends() {
-        return Err(LoadError::Failed(format!("no compute backend: {e}")));
-    }
-    for d in engine::devices() {
-        tracing::info!(
-            kind = %d.kind,
-            name = %d.name,
-            memory_mb = d.memory_total / (1024 * 1024),
-            "engine device: {}",
-            d.description
-        );
-    }
-    if !model.is_file() {
-        return Err(LoadError::Missing(model.to_owned()));
-    }
-    let engine = Engine::load(model, None).map_err(|e| LoadError::Failed(e.to_string()))?;
-    let status = MotoreStatus::Ready {
-        backend: backend_label(engine.backend()).into(),
-        model: model_label(model),
-    };
-    Ok((Box::new(engine), status))
-}
-
-fn backend_label(backend: engine::Backend) -> &'static str {
+pub fn backend_label(backend: engine::Backend) -> &'static str {
     match backend {
         engine::Backend::Cuda => "CUDA",
         engine::Backend::Vulkan => "Vulkan",
         engine::Backend::Metal => "Metal",
         engine::Backend::Cpu => "CPU",
-    }
-}
-
-/// A short name for the tray: "whisper-large-v3-turbo-Q8_0.gguf" is
-/// "turbo Q8_0". The catalog's names come with model management (#27).
-fn model_label(model: &Path) -> String {
-    let stem = model
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let short = stem
-        .trim_start_matches("whisper-")
-        .trim_start_matches("large-v3-");
-    match short.rsplit_once('-') {
-        Some((name, quant)) => format!("{name} {quant}"),
-        None => short.to_owned(),
     }
 }
 
@@ -194,28 +222,7 @@ impl Host for AppHost {
     }
 
     fn open_model_settings(&mut self) {
-        tracing::warn!(
-            "no model: put {MODEL_FILE} in the models folder or set {MODEL_ENV} \
-             (model management comes with #27)"
-        );
+        tracing::warn!("no model: opening the Modello section");
         window::show(&self.app, Some(window::Section::Model));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn model_labels_are_short() {
-        assert_eq!(
-            model_label(Path::new("m/whisper-large-v3-turbo-Q8_0.gguf")),
-            "turbo Q8_0"
-        );
-        assert_eq!(
-            model_label(Path::new("whisper-base-Q5_K_M.gguf")),
-            "base Q5_K_M"
-        );
-        assert_eq!(model_label(Path::new("custom.gguf")), "custom");
     }
 }

@@ -61,7 +61,8 @@ pub fn set_lang(app: &AppHandle, lang: Lang) {
     }
 }
 
-/// Closing the window hides it. A hotkey capture left open is cancelled.
+/// Closing the window hides it. A hotkey capture left open is cancelled, and
+/// closing it ends the first run, as `Fatto` does.
 pub fn on_event(window: &Window, event: &WindowEvent) {
     if window.label() != LABEL {
         return;
@@ -70,5 +71,6 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
         api.prevent_close();
         let _ = window.hide();
         hotkey::end_capture(window.app_handle());
+        crate::settings::complete_onboarding(window.app_handle());
     }
 }

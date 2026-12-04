@@ -34,6 +34,7 @@ enigo = "0.6"
 serde = { version = "1", features = ["derive"] }
 sys-locale = "0.3"
 tauri-plugin-opener = "2"
+tauri-plugin-autostart = "2.7.0"
 
 # Motore backends per OS (ADR 0001, #16): CUDA + Vulkan modules on Windows,
 # Vulkan on Linux, Metal linked statically on macOS.

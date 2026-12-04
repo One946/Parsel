@@ -7,7 +7,8 @@
 //! Esci
 //! ```
 //!
-//! A left click on the icon opens the settings window.
+//! A left click on the icon opens the settings window. While a model
+//! downloads, the tooltip shows its progress (#14).
 
 use std::sync::Mutex;
 
@@ -88,6 +89,31 @@ pub fn build(app: &App, lang: Lang) -> tauri::Result<()> {
 
 pub fn set_status(app: &AppHandle, status: MotoreStatus) {
     update(app, |state| state.1 = status);
+}
+
+/// Shows a download's progress in the tooltip: (model, percent, bytes per
+/// second). `None` puts back the plain one.
+pub fn set_download(app: &AppHandle, progress: Option<(&str, u32, f64)>) {
+    let Some(icon) = app.tray_by_id("main") else {
+        return;
+    };
+    let text = match progress {
+        Some((model, percent, speed)) => {
+            let lang = app
+                .try_state::<Tray>()
+                .map(|t| t.state.lock().unwrap().0)
+                .unwrap_or(Lang::En);
+            format!(
+                "Parsel — {} {model}: {percent}% · {:.1} MB/s",
+                i18n::texts(lang).downloading,
+                speed / 1_000_000.0
+            )
+        }
+        None => "Parsel".to_owned(),
+    };
+    if let Err(e) = icon.set_tooltip(Some(text)) {
+        tracing::debug!("tray tooltip not updated: {e}");
+    }
 }
 
 pub fn set_lang(app: &AppHandle, lang: Lang) {

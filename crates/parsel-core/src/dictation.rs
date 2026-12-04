@@ -227,6 +227,14 @@ impl State {
             mic,
         }
     }
+
+    /// A Dettatura is in progress: from the recording to the Inserimento.
+    pub fn busy(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Listening(_) | Phase::WaitingForEngine | Phase::Transcribing | Phase::Inserting
+        )
+    }
 }
 
 /// Applies `event`, which happened at `now`.
@@ -408,6 +416,12 @@ impl Machine {
         if voiced_ms < MIN_VOICE_MS {
             self.fx.push(Effect::ReleaseEsc);
             self.show(Outcome::Silence);
+            return;
+        }
+        if self.s.engine == EngineStatus::ModelMissing {
+            // The model went away while recording (it failed to reload).
+            self.fx.push(Effect::ReleaseEsc);
+            self.model_missing();
             return;
         }
         self.s.phase = Phase::WaitingForEngine;

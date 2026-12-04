@@ -587,3 +587,37 @@ fn model_lost_while_waiting_for_the_engine_is_an_error() {
         ],
     );
 }
+
+#[test]
+fn model_lost_while_recording_is_an_error_when_the_recording_ends() {
+    // The model failed to reload while the user spoke (#27): nothing will
+    // transcribe, so the Dettatura must not wait for the Motore.
+    let mut expected = vec![StopRecording, ReleaseEsc];
+    expected.extend(error(ErrorKind::ModelMissing));
+    expected.push(OpenModelSettings);
+    run(
+        State::new(PTT, EngineStatus::Ready, true),
+        &[
+            (0, KeyDown, start()),
+            (500, Engine(EngineStatus::Loading), vec![]),
+            (1500, Engine(EngineStatus::ModelMissing), vec![]),
+            (3000, voice(3000), vec![]),
+            (3000, KeyUp, expected),
+        ],
+    );
+}
+
+#[test]
+fn busy_from_the_recording_to_the_insertion() {
+    let s = state(Mode::PushToTalk);
+    assert!(!s.busy());
+    let (s, _) = reduce(s, 0, KeyDown);
+    assert!(s.busy());
+    let (s, _) = reduce(s, 3000, voice(3000));
+    let (s, _) = reduce(s, 3000, KeyUp);
+    assert!(s.busy());
+    let (s, _) = reduce(s, 3500, TranscriptReady(TEXT.into()));
+    assert!(s.busy(), "inserting");
+    let (s, _) = reduce(s, 3600, InsertResult(InsertOutcome::Inserted));
+    assert!(!s.busy(), "showing the outcome");
+}

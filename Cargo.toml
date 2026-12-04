@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/parsel-core", "crates/parsel-win32", "src-tauri"]
+members = ["crates/parsel-bench", "crates/parsel-core", "crates/parsel-win32", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

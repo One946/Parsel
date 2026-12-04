@@ -210,6 +210,27 @@ fn an_invalid_value_does_not_touch_its_neighbours() {
 }
 
 #[test]
+fn a_model_outside_the_catalog_is_the_default() {
+    let (s, warnings) = settings::parse(
+        "[model]
+active = \"whisper-large-v3-turbo-f16\"
+",
+    )
+    .unwrap();
+    assert_eq!(s.model.active, settings::DEFAULT_MODEL);
+    assert_eq!(warnings.len(), 1, "{warnings:#?}");
+
+    let (s, warnings) = settings::parse(
+        "[model]
+active = \"whisper-small-q5_k_m\"
+",
+    )
+    .unwrap();
+    assert_eq!(s.model.active, "whisper-small-q5_k_m");
+    assert!(warnings.is_empty());
+}
+
+#[test]
 fn esc_cannot_be_the_hotkey() {
     let (s, warnings) = settings::parse("[dictation]\nhotkey = \"Escape\"\n").unwrap();
     assert_eq!(s.dictation.hotkey, DEFAULT_HOTKEY);

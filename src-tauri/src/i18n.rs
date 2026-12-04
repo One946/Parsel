@@ -21,6 +21,7 @@ pub struct Texts {
     pub ready: &'static str,
     pub no_model: &'static str,
     pub engine_failed: &'static str,
+    pub downloading: &'static str,
 }
 
 const IT: Texts = Texts {
@@ -31,6 +32,7 @@ const IT: Texts = Texts {
     ready: "Pronto",
     no_model: "Nessun modello",
     engine_failed: "Motore non disponibile",
+    downloading: "download di",
 };
 
 const EN: Texts = Texts {
@@ -41,6 +43,7 @@ const EN: Texts = Texts {
     ready: "Ready",
     no_model: "No model",
     engine_failed: "Engine unavailable",
+    downloading: "downloading",
 };
 
 pub fn texts(lang: Lang) -> &'static Texts {
