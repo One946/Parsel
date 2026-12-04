@@ -26,7 +26,7 @@ Before starting: a speech model is downloaded and active, and the settings are a
 | W-2 | **Paste in Claude Code.** In Windows Terminal running Claude Code, dictate three or four sentences, with automatic Enter off. Then turn automatic Enter on and dictate again. | The whole text lands in the prompt as one paste and is not submitted. With automatic Enter on, it is submitted once, after the whole text. |
 | W-3 | **Elevated window.** Open a terminal as administrator and focus it. Press the hotkey. | The Dictation does not start (Windows does not deliver the key to a non-elevated app). Back on a normal window, the hotkey works again. If the focus moves to the elevated window *during* a Dictation, the text goes to the clipboard (Fallback appunti). |
 | W-4 | **Clipboard restore.** Copy a word, dictate into Notepad, then paste with `Ctrl+V`. Open `Win+V`. | The transcript is inserted, the next `Ctrl+V` pastes the copied word, and the transcript is not in the clipboard history. |
-| W-5 | **Hotkey in use.** Set as hotkey a combination already registered by another app (e.g. one taken by a running app's global shortcut). | The settings show an error and the previous hotkey keeps working. |
+| W-5 | **Hotkey in use.** While another app holds a combination as its global shortcut, try to set it as the hotkey in the settings. Then quit Parsel, put that combination in `settings.toml` as `hotkey` and start Parsel. | In the settings, the combination does not register (Windows delivers it to the other app only) and the previous hotkey keeps working. From `settings.toml`, the settings show an error. |
 | W-6 | **Indicatore without stealing focus.** In Notepad, with the cursor blinking, start and stop a Dictation. | The Indicatore appears and disappears; the caret keeps blinking in Notepad and the text is inserted there. |
 
 ## macOS
@@ -46,3 +46,11 @@ One entry per release and OS: the version, the date, the machine, and each ID wi
 
 W-I1 ✅ · W-I2 ✅ · W-I3 ✅ · W-I4 ✅ · W-I5 ✅ · W-1 ✅ · W-2 ✅ · W-3 ✅ · W-4 ✅ · W-5 ✅ · W-6 ✅
 -->
+
+### v0.1.0, Windows 11 26H2 (build 26300), 2026-12-04, reference machine (GTX 1080, Ryzen 7 5800X)
+
+W-I1 ✅ · W-I2 ✅ · W-I3 ✅ · W-I4 ✅ · W-I5 ✅ · W-1 ✅ · W-2 ✅ · W-3 ✅ · W-4 ✅ · W-5 ✅ · W-6 ✅
+
+- W-5: only the settings half (the combination held by another app never reaches Parsel, the previous hotkey kept working); the check was rewritten after this run, the `settings.toml` half is not run.
+- W-I5: the app files are gone; the install folder survived only because it held an empty folder not created by the installer. The app data (`dev.parsel.app`, models included) was removed too.
+- parsel-bench: [`2026-12-04-desktop-evj96va.md`](../../bench/results/2026-12-04-desktop-evj96va.md), the baseline. Criterion PASS (p95 445 ms). Automatica turned an English clip into Italian with turbo (en-06) and into garbage with base (en-10): #43.
