@@ -1,0 +1,1 @@
+Questa query su Postgres è lenta. Aggiungi un indice sulla colonna created_at e controlla il piano con EXPLAIN ANALYZE.

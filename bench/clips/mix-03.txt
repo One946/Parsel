@@ -1,0 +1,1 @@
+Aggiungi un hook useEffect che fa il fetch dei dati quando cambia l'utente, e gestisci anche lo stato di loading.

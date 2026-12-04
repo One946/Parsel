@@ -1,0 +1,5 @@
+endpoint
+REST
+JSON
+rate limit
+API key

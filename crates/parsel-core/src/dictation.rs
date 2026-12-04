@@ -146,6 +146,21 @@ pub const MIN_AUDIO_MS: Millis = 500;
 /// Below this much voiced audio, a Dettatura is "silence" and not transcribed:
 /// Whisper tends to invent sentences on silence.
 pub const MIN_VOICE_MS: Millis = 300;
+
+/// Whether a recording of `audio_ms`, `voiced_ms` of it voiced, ends without
+/// being transcribed: [`Outcome::TooShort`] or [`Outcome::Silence`]. `None`
+/// means it goes to the Motore. `parsel-bench` applies the same check to the
+/// reference clips (#28).
+pub fn gate(audio_ms: Millis, voiced_ms: Millis) -> Option<Outcome> {
+    if audio_ms < MIN_AUDIO_MS {
+        Some(Outcome::TooShort)
+    } else if voiced_ms < MIN_VOICE_MS {
+        Some(Outcome::Silence)
+    } else {
+        None
+    }
+}
+
 /// In Ibrido, a press shorter than this is a tap (Toggle); longer, a hold
 /// (Push-to-talk).
 pub const HYBRID_TAP_MS: Millis = 300;
@@ -408,14 +423,9 @@ impl Machine {
             return;
         };
         self.fx.push(Effect::StopRecording);
-        if self.now - started_at < MIN_AUDIO_MS {
+        if let Some(outcome) = gate(self.now - started_at, voiced_ms) {
             self.fx.push(Effect::ReleaseEsc);
-            self.show(Outcome::TooShort);
-            return;
-        }
-        if voiced_ms < MIN_VOICE_MS {
-            self.fx.push(Effect::ReleaseEsc);
-            self.show(Outcome::Silence);
+            self.show(outcome);
             return;
         }
         if self.s.engine == EngineStatus::ModelMissing {

@@ -1,0 +1,1 @@
+Non sono sicuro che questa soluzione funzioni in tutti i casi. Prima di andare avanti vorrei capire meglio da dove nasce il problema.

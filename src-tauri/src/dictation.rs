@@ -22,11 +22,11 @@ use tauri_plugin_global_shortcut::{
     Code, GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState,
 };
 
-use crate::audio::CpalSource;
 use crate::models::{self, EngineInfo};
 use crate::sounds::Sounds;
 use crate::tray::{self, MotoreStatus};
 use crate::{hotkey, indicator, insert, window};
+use parsel_core::mic::CpalSource;
 
 /// The runtime's inbox, for the shortcut handler and the settings.
 struct Inbox(Sender<Msg>);

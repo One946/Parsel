@@ -1,6 +1,6 @@
 //! The seam between the Dettatura and the microphone.
 //!
-//! The real source (cpal + rubato + rtrb) lives in the app; the runtime and
+//! The real source (cpal + rubato + rtrb) is `mic::CpalSource` (feature `mic`); the runtime and
 //! its tests only see [`AudioSource`]. [`LevelMeter`] turns raw samples into
 //! the [`Level`]s the state machine uses to tell voice from silence.
 

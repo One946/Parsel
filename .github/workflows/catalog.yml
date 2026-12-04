@@ -27,9 +27,15 @@ env:
 jobs:
   verify-catalog:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # parsel-bench links the Motore (Vulkan on Linux) and the microphone: the
+    # first build compiles ggml, later runs hit the cache.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev cmake ninja-build glslc libvulkan-dev spirv-headers
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

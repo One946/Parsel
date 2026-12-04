@@ -12,7 +12,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::hotkey::{self, HotkeyError};
-use crate::{audio, dictation, i18n, models, tray, window};
+use crate::{dictation, i18n, models, tray, window};
 
 const REPO_URL: &str = "https://github.com/One946/Parsel";
 
@@ -265,7 +265,7 @@ pub fn set_hotkey(app: AppHandle, hotkey: String) -> Result<SettingsView, Hotkey
 #[tauri::command]
 #[specta::specta]
 pub async fn list_microphones() -> Vec<String> {
-    audio::microphones()
+    parsel_core::mic::microphones()
 }
 
 /// `Fatto` in the welcome box.
