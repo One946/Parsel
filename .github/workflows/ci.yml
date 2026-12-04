@@ -41,35 +41,10 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev \
             cmake ninja-build glslc libvulkan-dev spirv-headers
 
-      # Windows builds the CUDA and Vulkan modules (ADR 0001). Ninja inside the
-      # MSVC environment, as scripts/cargo-msvc.cmd does locally.
-      - name: MSVC environment
+      # Windows builds the CUDA and Vulkan modules (ADR 0001).
+      - name: Windows toolchain
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-      - name: Ninja
-        if: runner.os == 'Windows'
-        uses: seanmiddleditch/gha-setup-ninja@v6
-      - name: Vulkan SDK
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          VULKAN_VERSION: "1.4.350.0"
-        run: |
-          curl.exe -fsSL -o "$env:RUNNER_TEMP\vulkan_sdk.exe" "https://sdk.lunarg.com/sdk/download/${env:VULKAN_VERSION}/windows/vulkan_sdk.exe"
-          & "$env:RUNNER_TEMP\vulkan_sdk.exe" --accept-licenses --default-answer --confirm-command install
-          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\${env:VULKAN_VERSION}"
-          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\${env:VULKAN_VERSION}\bin"
-      - name: CUDA 12 toolkit
-        if: runner.os == 'Windows'
-        uses: Jimver/cuda-toolkit@v0.2.36
-        with:
-          cuda: "12.6.3"
-          method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "nvml_dev", "thrust", "visual_studio_integration"]'
-      - name: Use Ninja for CMake
-        if: runner.os == 'Windows'
-        shell: bash
-        run: echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
+        uses: ./.github/actions/windows-toolchain
 
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7

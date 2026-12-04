@@ -1,0 +1,33 @@
+name: Windows toolchain
+description: >
+  What Windows needs to build the Motore's CUDA and Vulkan modules (ADR 0001):
+  the MSVC environment, Ninja as the CMake generator (as scripts\msvc.cmd does
+  locally), the Vulkan SDK and the CUDA 12 toolkit. Shared by CI and release.
+
+runs:
+  using: composite
+  steps:
+    - name: MSVC environment
+      uses: ilammy/msvc-dev-cmd@v1
+    - name: Ninja
+      uses: seanmiddleditch/gha-setup-ninja@v6
+    - name: Vulkan SDK
+      shell: pwsh
+      env:
+        VULKAN_VERSION: "1.4.350.0"
+      run: |
+        curl.exe -fsSL -o "$env:RUNNER_TEMP\vulkan_sdk.exe" "https://sdk.lunarg.com/sdk/download/${env:VULKAN_VERSION}/windows/vulkan_sdk.exe"
+        & "$env:RUNNER_TEMP\vulkan_sdk.exe" --accept-licenses --default-answer --confirm-command install
+        Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\${env:VULKAN_VERSION}"
+        Add-Content $env:GITHUB_PATH "C:\VulkanSDK\${env:VULKAN_VERSION}\bin"
+    # 12.6 matches the reference machine's runtime: a build with a newer 12.x
+    # might not run on an older installed runtime (#16).
+    - name: CUDA 12 toolkit
+      uses: Jimver/cuda-toolkit@v0.2.36
+      with:
+        cuda: "12.6.3"
+        method: network
+        sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "nvml_dev", "thrust", "visual_studio_integration"]'
+    - name: Use Ninja for CMake
+      shell: bash
+      run: echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"

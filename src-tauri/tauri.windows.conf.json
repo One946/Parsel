@@ -1,8 +1,15 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
+    "active": true,
+    "targets": ["nsis"],
     "resources": {
       "transcribe-libs/*": "."
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
     }
   }
 }
