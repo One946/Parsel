@@ -1,0 +1,98 @@
+name: Release
+
+# Builds the installers on a version tag (`v0.1.0`) and attaches them, with
+# their SHA-256 checksums, to a draft GitHub release (#16, #29). The draft is
+# published by hand once the manual checklist and parsel-bench have run
+# (docs/testing/manual-checklist.md, bench/README.md).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-2022, not windows-latest: windows-latest ships only Visual
+        # Studio 2026, which CUDA 12's nvcc refuses as a host compiler (see ci.yml).
+        os: [windows-2022, macos-latest, ubuntu-22.04]
+        # macOS (arm64, .dmg) and Linux (.deb on 22.04 + AppImage) are not
+        # supported yet: drop each line when its porting ticket lands
+        # (#30 macOS, #31 Linux X11).
+        exclude:
+          - os: macos-latest
+          - os: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
+    # A release build compiles ggml-cuda from scratch.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag matches the app version
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in tauri.conf.json"
+            exit 1
+          fi
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev \
+            cmake ninja-build glslc libvulkan-dev spirv-headers
+
+      - name: Windows toolchain
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/windows-toolchain
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build and upload the installers
+        id: tauri
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Parsel ${{ github.ref_name }}
+          releaseDraft: true
+          prerelease: false
+          releaseBody: |
+            **Windows only.** macOS and Linux are not supported yet.
+
+            Download `Parsel_*_x64-setup.exe` and check it against `SHA256SUMS-Windows.txt`. The installer is per-user and needs no administrator rights.
+
+            The installers are not signed: Windows SmartScreen asks for confirmation the first time ("More info → Run anyway"). See the "Installation" section of the README for that, Smart App Control and the optional CUDA 12.x runtime (about 2× faster on NVIDIA GPUs).
+
+      - name: SHA-256 checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
+        run: |
+          files=$(node -e 'for (const p of JSON.parse(process.env.ARTIFACTS)) console.log(p)' | grep -E '\.(exe|msi|dmg|deb|AppImage)$')
+          : > "SHA256SUMS-$RUNNER_OS.txt"
+          while IFS= read -r f; do
+            (cd "$(dirname "$f")" && sha256sum "$(basename "$f")") >> "SHA256SUMS-$RUNNER_OS.txt"
+          done <<< "$files"
+          cat "SHA256SUMS-$RUNNER_OS.txt"
+          gh release upload "$GITHUB_REF_NAME" "SHA256SUMS-$RUNNER_OS.txt" --clobber
