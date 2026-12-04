@@ -13,7 +13,7 @@ use std::path::Path;
 
 use transcribe_cpp as tc;
 
-use crate::transcriber::{TranscribeError, Transcriber, Transcript};
+use crate::transcriber::{TranscribeError, TranscribeOptions, Transcriber, Transcript};
 
 /// A compute backend the Motore can run on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -162,13 +162,19 @@ impl Transcriber for Engine {
     fn transcribe(
         &mut self,
         pcm: &[f32],
-        language: Option<&str>,
+        options: &TranscribeOptions,
     ) -> Result<Transcript, TranscribeError> {
         if pcm.is_empty() {
             return Err(TranscribeError::InvalidAudio("no samples".into()));
         }
         let options = tc::RunOptions {
-            language: language.map(str::to_owned),
+            language: options.language.clone(),
+            family: options.prompt.as_ref().map(|prompt| {
+                tc::RunExtension::Whisper(tc::WhisperRunOptions {
+                    initial_prompt: Some(prompt.clone()),
+                    ..Default::default()
+                })
+            }),
             ..Default::default()
         };
         let result = self

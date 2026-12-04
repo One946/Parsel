@@ -2,17 +2,18 @@
 
 mod audio;
 mod dictation;
+mod hotkey;
+mod i18n;
+mod indicator;
 mod insert;
 mod logging;
+mod settings;
+mod sounds;
+mod tray;
+mod window;
 
-use tauri::{
-    App, AppHandle, Manager,
-    menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
-};
-use tauri_specta::collect_commands;
-
-const QUIT_ID: &str = "quit";
+use tauri::{AppHandle, Manager};
+use tauri_specta::{collect_commands, collect_events};
 
 /// The app version, as declared in `tauri.conf.json`.
 #[tauri::command]
@@ -24,7 +25,20 @@ fn app_version(app: AppHandle) -> String {
 /// Commands exposed to the UI. Their TypeScript types are generated into
 /// `ui/src/lib/bindings.ts` by the `export_bindings` test.
 fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
-    tauri_specta::Builder::<tauri::Wry>::new().commands(collect_commands![app_version])
+    tauri_specta::Builder::<tauri::Wry>::new()
+        .events(collect_events![indicator::IndicatorUpdate])
+        .commands(collect_commands![
+            app_version,
+            settings::get_settings,
+            settings::save_settings,
+            settings::reset_settings,
+            settings::capture_hotkey,
+            settings::set_hotkey,
+            settings::list_microphones,
+            settings::dismiss_notice,
+            settings::open_logs,
+            settings::open_repo,
+        ])
 }
 
 pub fn run() {
@@ -32,44 +46,37 @@ pub fn run() {
 
     tauri::Builder::default()
         // Must be the first plugin: a second launch exits before anything else runs.
-        .plugin(tauri_plugin_single_instance::init(|_app, args, _cwd| {
-            tracing::info!(?args, "second instance launched; keeping the running one");
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            tracing::info!(?args, "second instance launched: opening the settings");
+            window::show(app, None);
         }))
         .plugin(dictation::shortcut_plugin())
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(specta.invoke_handler())
+        .on_window_event(window::on_event)
         .setup(move |app| {
             logging::init(app.path().app_log_dir()?)?;
             tracing::info!(version = %app.package_info().version, "Parsel started");
             specta.mount_events(app);
-            build_tray(app)?;
-            dictation::start(app.handle())?;
+
+            let handle = app.handle();
+            let mut config = settings::load(handle)?;
+            let hotkey = hotkey::init(handle, &config.dictation.hotkey);
+            if hotkey != config.dictation.hotkey {
+                settings::fix_hotkey(handle, hotkey.clone());
+                config.dictation.hotkey = hotkey;
+            }
+            tray::build(app, i18n::resolve(config.general.ui_language))?;
+            indicator::build(handle);
+            dictation::start(handle, config.runtime_config())?;
+            // The defaults replaced an unreadable file: say so.
+            if settings::has_notice(handle) {
+                window::show(handle, None);
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running Parsel");
-}
-
-fn build_tray(app: &App) -> tauri::Result<()> {
-    // Only "Esci" for now; the full menu and its translations come with the
-    // settings window (#26).
-    let quit = MenuItem::with_id(app, QUIT_ID, "Esci", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&quit])?;
-
-    let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Parsel")
-        .menu(&menu)
-        .show_menu_on_left_click(true)
-        .on_menu_event(|app, event| {
-            if event.id() == QUIT_ID {
-                tracing::info!("quit from tray");
-                app.exit(0);
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
-    Ok(())
 }
 
 #[cfg(test)]

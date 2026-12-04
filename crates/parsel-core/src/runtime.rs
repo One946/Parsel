@@ -20,10 +20,21 @@ use crate::dictation::{
     Beep, Effect, EngineStatus, Event, Indicator, InsertOutcome, Millis, Settings, State, reduce,
 };
 use crate::inserter::Inserter;
-use crate::transcriber::Transcriber;
+use crate::insertion::InsertSettings;
+use crate::transcriber::{TranscribeOptions, Transcriber};
 
 /// How often the runtime polls the microphone and sends [`Event::Tick`].
 pub const TICK_MS: Millis = 50;
+
+/// What the Dettatura takes from the settings (#26).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Config {
+    pub dictation: Settings,
+    pub transcribe: TranscribeOptions,
+    pub insert: InsertSettings,
+    /// A device name, or `None` for the system's default.
+    pub microphone: Option<String>,
+}
 
 /// What the runtime receives.
 #[derive(Debug)]
@@ -36,6 +47,8 @@ pub enum Msg {
         result: Result<String, String>,
     },
     Inserted(InsertOutcome),
+    /// The settings changed: they apply from the next Dettatura.
+    Configure(Config),
     /// Stops [`Runtime::run`].
     Shutdown,
 }
@@ -63,17 +76,20 @@ pub enum LoadError {
 pub struct TranscribeJob {
     id: u64,
     pcm: Vec<f32>,
+    options: TranscribeOptions,
+}
+
+/// A transcript for the Inserimento worker.
+pub struct InsertJob {
+    text: String,
+    settings: InsertSettings,
 }
 
 /// Starts the Motore worker: loads the model with `load`, reports
 /// [`EngineStatus`], then transcribes jobs one at a time.
 ///
 /// `load` runs on the worker thread, so the model never has to be `Send`.
-pub fn spawn_transcriber<F>(
-    load: F,
-    language: Option<String>,
-    tx: Sender<Msg>,
-) -> Sender<TranscribeJob>
+pub fn spawn_transcriber<F>(load: F, tx: Sender<Msg>) -> Sender<TranscribeJob>
 where
     F: FnOnce() -> Result<Box<dyn Transcriber>, LoadError> + Send + 'static,
 {
@@ -97,7 +113,7 @@ where
             for job in rx {
                 let started = Instant::now();
                 let result = transcriber
-                    .transcribe(&job.pcm, language.as_deref())
+                    .transcribe(&job.pcm, &job.options)
                     .map(|t| t.text)
                     .map_err(|e| e.to_string());
                 tracing::info!(
@@ -123,27 +139,42 @@ where
 }
 
 /// Starts the Inserimento worker. `make` builds the [`Inserter`] on the
-/// worker thread.
-pub fn spawn_inserter<I, F>(make: F, tx: Sender<Msg>) -> Sender<String>
+/// worker thread, so it may own thread-bound resources (a clipboard window).
+pub fn spawn_inserter<I, F>(make: F, tx: Sender<Msg>) -> Sender<InsertJob>
 where
     I: Inserter,
     F: FnOnce() -> I + Send + 'static,
 {
-    let (texts, rx) = mpsc::channel::<String>();
+    let (jobs, rx) = mpsc::channel::<InsertJob>();
     std::thread::Builder::new()
         .name("inserimento".into())
         .spawn(move || {
             let mut inserter = make();
-            for text in rx {
-                let outcome = inserter.insert(&text);
-                tracing::info!(chars = text.chars().count(), ?outcome, "inserted");
-                if tx.send(Msg::Inserted(outcome)).is_err() {
-                    break;
+            let origin = Instant::now();
+            let now = || origin.elapsed().as_millis() as Millis;
+            let mut due: Option<Millis> = None;
+            loop {
+                let received = match due {
+                    Some(at) => rx.recv_timeout(Duration::from_millis(at.saturating_sub(now()))),
+                    None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                };
+                match received {
+                    Ok(job) => {
+                        let outcome = inserter.insert(now(), &job.text, job.settings);
+                        tracing::info!(chars = job.text.chars().count(), ?outcome, "inserted");
+                        if tx.send(Msg::Inserted(outcome)).is_err() {
+                            break;
+                        }
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
                 }
+                due = inserter.poll(now());
             }
+            inserter.flush();
         })
         .expect("spawn inserimento thread");
-    texts
+    jobs
 }
 
 /// Owns the Dettatura's state and carries out its effects.
@@ -153,8 +184,13 @@ pub struct Runtime<A: AudioSource, H: Host> {
     audio: A,
     host: H,
     transcribe: Sender<TranscribeJob>,
-    insert: Sender<String>,
+    insert: Sender<InsertJob>,
+    /// The settings, but the reducer's own: the state has those.
+    config: Config,
     recording: bool,
+    /// Voiced and total audio of the current recording, for the log.
+    voiced_ms: Millis,
+    heard_ms: Millis,
     /// The last recording, until it is transcribed.
     pcm: Vec<f32>,
     /// Id of the transcription whose result is awaited. Bumped on cancel, so
@@ -165,20 +201,24 @@ pub struct Runtime<A: AudioSource, H: Host> {
 impl<A: AudioSource, H: Host> Runtime<A, H> {
     /// A runtime whose Motore is still loading.
     pub fn new(
-        settings: Settings,
+        config: Config,
         mut audio: A,
         host: H,
         transcribe: Sender<TranscribeJob>,
-        insert: Sender<String>,
+        insert: Sender<InsertJob>,
     ) -> Self {
+        audio.select(config.microphone.clone());
         let mic = audio.available();
         Self {
-            state: Some(State::new(settings, EngineStatus::Loading, mic)),
+            state: Some(State::new(config.dictation, EngineStatus::Loading, mic)),
             audio,
             host,
             transcribe,
             insert,
+            config,
             recording: false,
+            voiced_ms: 0,
+            heard_ms: 0,
             pcm: Vec::new(),
             job: 0,
         }
@@ -215,6 +255,14 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
                 self.dispatch(now, event);
             }
             Msg::Inserted(outcome) => self.dispatch(now, Event::InsertResult(outcome)),
+            Msg::Configure(config) => {
+                tracing::info!(?config, "settings applied");
+                if config.microphone != self.config.microphone {
+                    self.audio.select(config.microphone.clone());
+                }
+                self.dispatch(now, Event::SettingsChanged(config.dictation));
+                self.config = config;
+            }
             Msg::Shutdown => {
                 if self.recording {
                     self.audio.stop();
@@ -232,6 +280,10 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
             match self.audio.poll() {
                 Ok(levels) => {
                     for l in levels {
+                        self.heard_ms += l.ms;
+                        if l.voiced {
+                            self.voiced_ms += l.ms;
+                        }
                         self.dispatch(
                             now,
                             Event::AudioLevel {
@@ -297,6 +349,8 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
         match effect {
             Effect::StartRecording => {
                 self.pcm.clear();
+                self.voiced_ms = 0;
+                self.heard_ms = 0;
                 match self.audio.start() {
                     Ok(()) => self.recording = true,
                     Err(e) => {
@@ -309,6 +363,11 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
                 if self.recording {
                     self.pcm = self.audio.stop();
                     self.recording = false;
+                    tracing::info!(
+                        heard_ms = self.heard_ms,
+                        voiced_ms = self.voiced_ms,
+                        "recording stopped"
+                    );
                 }
             }
             Effect::Transcribe => {
@@ -316,6 +375,7 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
                 let job = TranscribeJob {
                     id: self.job,
                     pcm: std::mem::take(&mut self.pcm),
+                    options: self.config.transcribe.clone(),
                 };
                 if self.transcribe.send(job).is_err() {
                     return Some(Event::TranscriptFailed("the Motore is not running".into()));
@@ -326,7 +386,11 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
                 self.job += 1;
             }
             Effect::Insert(text) => {
-                if self.insert.send(text).is_err() {
+                let job = InsertJob {
+                    text,
+                    settings: self.config.insert,
+                };
+                if self.insert.send(job).is_err() {
                     return Some(Event::InsertResult(InsertOutcome::Failed));
                 }
             }

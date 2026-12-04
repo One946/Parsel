@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Placeholder: no window loads this yet. The settings window (#26) and the
-  // Indicatore (#25) will replace it.
+  // The settings window (#26). The Indicatore (#25) has its own page,
+  // indicator.html.
+  import Settings from './Settings.svelte'
 </script>
 
-<main>Parsel</main>
+<Settings />

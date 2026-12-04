@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
-use parsel_core::audio::{AudioError, AudioSource, Level, LevelMeter, SAMPLE_RATE};
+use parsel_core::audio::{AudioError, AudioSource, FRAME_MS, Level, LevelMeter, SAMPLE_RATE};
 use rubato::audioadapter::Adapter;
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};
@@ -18,10 +18,47 @@ use rubato::{Fft, FixedSync, Resampler};
 /// polls every 50 ms; the margin covers a stalled thread.
 const RING_SECONDS: usize = 2;
 
-/// Records from the system's default input device.
+/// Records from the chosen input device, or the system's default.
 #[derive(Default)]
 pub struct CpalSource {
+    /// A device name; `None` for the system's default.
+    device: Option<String>,
     rec: Option<Recording>,
+}
+
+impl CpalSource {
+    /// The chosen device if it is there, else the system's default.
+    fn input_device(&self) -> Option<cpal::Device> {
+        let host = cpal::default_host();
+        if let Some(name) = &self.device {
+            let found = host
+                .input_devices()
+                .ok()
+                .and_then(|mut devices| devices.find(|d| device_name(d).as_deref() == Some(name)));
+            if found.is_some() {
+                return found;
+            }
+            tracing::warn!(
+                device = name,
+                "microphone not found: using the system default"
+            );
+        }
+        host.default_input_device()
+    }
+}
+
+fn device_name(device: &cpal::Device) -> Option<String> {
+    device.description().ok().map(|d| d.name().to_owned())
+}
+
+/// The names of the input devices, for the settings.
+pub fn microphones() -> Vec<String> {
+    let mut names: Vec<String> = cpal::default_host()
+        .input_devices()
+        .map(|devices| devices.filter_map(|d| device_name(&d)).collect())
+        .unwrap_or_default();
+    names.dedup();
+    names
 }
 
 /// One open stream and what it captured so far.
@@ -50,14 +87,16 @@ impl Recording {
 
 impl AudioSource for CpalSource {
     fn available(&mut self) -> bool {
-        cpal::default_host().default_input_device().is_some()
+        self.input_device().is_some()
+    }
+
+    fn select(&mut self, device: Option<String>) {
+        self.device = device;
     }
 
     fn start(&mut self) -> Result<(), AudioError> {
         self.rec = None;
-        let device = cpal::default_host()
-            .default_input_device()
-            .ok_or(AudioError::NoDevice)?;
+        let device = self.input_device().ok_or(AudioError::NoDevice)?;
         let supported = device
             .default_input_config()
             .map_err(|e| AudioError::Stream(e.to_string()))?;
@@ -121,6 +160,12 @@ impl AudioSource for CpalSource {
         };
         rec.drain();
         let Recording { pcm, rate, .. } = rec;
+        let (quietest, loudest) = frame_dbfs_range(&pcm, rate);
+        tracing::debug!(
+            quietest_dbfs = format!("{quietest:.1}"),
+            loudest_dbfs = format!("{loudest:.1}"),
+            "microphone level"
+        );
         // The stream closed with `rec`.
         match to_16k(&pcm, rate) {
             Ok(out) => out,
@@ -162,6 +207,18 @@ where
             None,
         )
         .map_err(|e| AudioError::Stream(e.to_string()))
+}
+
+/// The RMS of the quietest and the loudest full [`FRAME_MS`] frame, in dBFS:
+/// the noise floor and the voice peak, for tuning the voice threshold.
+fn frame_dbfs_range(pcm: &[f32], rate: u32) -> (f32, f32) {
+    let frame = (rate as usize * FRAME_MS as usize / 1000).max(1);
+    let (quietest, loudest) = pcm
+        .chunks_exact(frame)
+        .map(|f| (f.iter().map(|s| s * s).sum::<f32>() / f.len() as f32).sqrt())
+        .fold((f32::MAX, 0.0f32), |(lo, hi), r| (lo.min(r), hi.max(r)));
+    let db = |r: f32| 20.0 * r.clamp(1e-9, 1.0).log10();
+    (db(quietest), db(loudest))
 }
 
 /// Resamples mono audio at `rate` to [`SAMPLE_RATE`].

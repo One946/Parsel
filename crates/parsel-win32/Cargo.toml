@@ -1,0 +1,24 @@
+[package]
+name = "parsel-win32"
+description = "The Win32 parts of the Inserimento: clipboard with delayed rendering, foreground window integrity. The only crate allowed `unsafe`."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+parsel-core = { path = "../parsel-core" }
+tracing = "0.1"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The workspace forbids `unsafe`: Win32 calls need it, so this crate keeps the
+# clippy lints only. Keep every `unsafe` here.
+[lints.clippy]
+all = { level = "warn", priority = -1 }

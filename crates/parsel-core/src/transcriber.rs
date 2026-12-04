@@ -7,14 +7,21 @@
 /// Turns recorded speech into text.
 pub trait Transcriber {
     /// Transcribes `pcm`: 16 kHz mono samples in `[-1, 1]`.
-    ///
-    /// `language` is an ISO 639-1 code such as `"it"`, or `None` to let the
-    /// model detect it.
     fn transcribe(
         &mut self,
         pcm: &[f32],
-        language: Option<&str>,
+        options: &TranscribeOptions,
     ) -> Result<Transcript, TranscribeError>;
+}
+
+/// How to transcribe, from the settings (#26).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TranscribeOptions {
+    /// An ISO 639-1 code such as `"it"`, or `None` to let the model detect it.
+    pub language: Option<String>,
+    /// Words the model should expect (Whisper's `initial_prompt`): the
+    /// vocabulary. Whisper keeps only its last ~224 tokens.
+    pub prompt: Option<String>,
 }
 
 /// The result of one transcription.

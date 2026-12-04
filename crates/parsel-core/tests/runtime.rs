@@ -11,12 +11,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use parsel_core::audio::{AudioError, AudioSource, FRAME_MS, Level};
-use parsel_core::dictation::{
-    Beep, ErrorKind, Event, Indicator, InsertOutcome, Millis, Outcome, Settings,
-};
+use parsel_core::dictation::{Beep, ErrorKind, Event, Indicator, InsertOutcome, Millis, Outcome};
 use parsel_core::inserter::Inserter;
-use parsel_core::runtime::{Host, LoadError, Msg, Runtime, spawn_inserter, spawn_transcriber};
-use parsel_core::{TranscribeError, Transcriber, Transcript};
+use parsel_core::insertion::InsertSettings;
+use parsel_core::runtime::{
+    Config, Host, LoadError, Msg, Runtime, spawn_inserter, spawn_transcriber,
+};
+use parsel_core::{TranscribeError, TranscribeOptions, Transcriber, Transcript};
 
 // --- Fakes -----------------------------------------------------------------
 
@@ -32,6 +33,8 @@ struct Mic {
     /// What `stop` returns.
     pcm: Vec<f32>,
     starts: usize,
+    /// What `select` chose.
+    device: Option<String>,
 }
 
 #[derive(Clone)]
@@ -56,6 +59,9 @@ impl AudioSource for FakeAudio {
             return Err(e);
         }
         Ok(std::mem::take(&mut mic.levels))
+    }
+    fn select(&mut self, device: Option<String>) {
+        self.0.borrow_mut().device = device;
     }
     fn stop(&mut self) -> Vec<f32> {
         let mut mic = self.0.borrow_mut();
@@ -108,17 +114,19 @@ struct FakeMotore {
     texts: Vec<&'static str>,
     gate: Option<Receiver<()>>,
     heard: Arc<Mutex<Vec<usize>>>,
+    options: Arc<Mutex<Vec<TranscribeOptions>>>,
 }
 
 impl Transcriber for FakeMotore {
     fn transcribe(
         &mut self,
         pcm: &[f32],
-        _language: Option<&str>,
+        options: &TranscribeOptions,
     ) -> Result<Transcript, TranscribeError> {
         if let Some(gate) = &self.gate {
             gate.recv().unwrap();
         }
+        self.options.lock().unwrap().push(options.clone());
         self.heard.lock().unwrap().push(pcm.len());
         Ok(Transcript {
             text: self.texts.remove(0).to_owned(),
@@ -127,11 +135,16 @@ impl Transcriber for FakeMotore {
     }
 }
 
-struct FakeInserter(Arc<Mutex<Vec<String>>>);
+struct FakeInserter(Arc<Mutex<Vec<(String, InsertSettings)>>>);
 
 impl Inserter for FakeInserter {
-    fn insert(&mut self, text: &str) -> InsertOutcome {
-        self.0.lock().unwrap().push(text.to_owned());
+    fn insert(
+        &mut self,
+        _now: parsel_core::dictation::Millis,
+        text: &str,
+        settings: InsertSettings,
+    ) -> InsertOutcome {
+        self.0.lock().unwrap().push((text.to_owned(), settings));
         InsertOutcome::Inserted
     }
 }
@@ -144,7 +157,8 @@ struct Rig {
     mic: Rc<RefCell<Mic>>,
     host: FakeHost,
     heard: Arc<Mutex<Vec<usize>>>,
-    inserted: Arc<Mutex<Vec<String>>>,
+    options: Arc<Mutex<Vec<TranscribeOptions>>>,
+    inserted: Arc<Mutex<Vec<(String, InsertSettings)>>>,
 }
 
 struct Options {
@@ -168,12 +182,14 @@ impl Default for Options {
 fn rig(opts: Options) -> Rig {
     let (tx, rx) = mpsc::channel();
     let heard = Arc::new(Mutex::new(Vec::new()));
+    let options = Arc::new(Mutex::new(Vec::new()));
     let inserted = Arc::new(Mutex::new(Vec::new()));
 
     let motore = FakeMotore {
         texts: opts.texts,
         gate: opts.gate,
         heard: heard.clone(),
+        options: options.clone(),
     };
     let missing = opts.model_missing;
     let transcribe = spawn_transcriber(
@@ -184,7 +200,6 @@ fn rig(opts: Options) -> Rig {
                 Ok(Box::new(motore) as Box<dyn Transcriber>)
             }
         },
-        None,
         tx.clone(),
     );
     let sink = inserted.clone();
@@ -197,7 +212,7 @@ fn rig(opts: Options) -> Rig {
     }));
     let host = FakeHost::default();
     let rt = Runtime::new(
-        Settings::default(),
+        Config::default(),
         FakeAudio(mic.clone()),
         host.clone(),
         transcribe,
@@ -209,6 +224,7 @@ fn rig(opts: Options) -> Rig {
         mic,
         host,
         heard,
+        options,
         inserted,
     };
     // The loader reports the Motore's status first.
@@ -245,7 +261,12 @@ impl Rig {
     }
 
     fn inserted(&self) -> Vec<String> {
-        self.inserted.lock().unwrap().clone()
+        self.inserted
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(text, _)| text.clone())
+            .collect()
     }
 
     /// Nothing more comes from the workers.
@@ -452,4 +473,64 @@ fn missing_model_opens_the_model_settings() {
 fn shutdown_stops_the_loop() {
     let mut r = rig(Options::default());
     assert!(!r.rt.handle(0, Msg::Shutdown));
+}
+
+#[test]
+fn settings_apply_from_the_next_dettatura() {
+    let mut r = rig(Options {
+        texts: vec!["uno", "due"],
+        ..Default::default()
+    });
+
+    r.event(0, Event::KeyDown);
+    r.speak(900, 900);
+    r.event(1000, Event::KeyUp);
+    r.pump(1500);
+    r.pump(1600);
+
+    let config = Config {
+        dictation: parsel_core::dictation::Settings {
+            mode: parsel_core::dictation::Mode::Toggle,
+            sound: false,
+        },
+        transcribe: TranscribeOptions {
+            language: Some("it".into()),
+            prompt: Some("Tauri, Svelte".into()),
+        },
+        insert: InsertSettings {
+            mode: parsel_core::insertion::InsertMode::Type,
+            auto_send: true,
+            ..Default::default()
+        },
+        microphone: Some("USB mic".into()),
+    };
+    assert!(r.rt.handle(2000, Msg::Configure(config.clone())));
+    assert_eq!(r.mic.borrow().device.as_deref(), Some("USB mic"));
+    r.rt.tick(5000);
+    r.host.take();
+
+    // Toggle: a long press latches instead of stopping on release; no beep.
+    r.event(6000, Event::KeyDown);
+    r.event(7000, Event::KeyUp);
+    assert!(r.mic.borrow().recording);
+    assert!(!r.host.take().contains(&Call::Beep(Beep::Start)));
+    r.speak(7500, 900);
+    r.event(8000, Event::KeyDown);
+    r.event(8100, Event::KeyUp);
+    r.pump(8500);
+    r.pump(8600);
+
+    let options = r.options.lock().unwrap().clone();
+    assert_eq!(
+        options,
+        vec![TranscribeOptions::default(), config.transcribe]
+    );
+    let inserted = r.inserted.lock().unwrap().clone();
+    assert_eq!(
+        inserted,
+        vec![
+            ("uno".to_owned(), InsertSettings::default()),
+            ("due".to_owned(), config.insert),
+        ]
+    );
 }
