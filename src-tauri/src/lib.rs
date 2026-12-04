@@ -4,14 +4,16 @@ mod audio;
 mod dictation;
 mod hotkey;
 mod i18n;
+mod indicator;
 mod insert;
 mod logging;
 mod settings;
+mod sounds;
 mod tray;
 mod window;
 
 use tauri::{AppHandle, Manager};
-use tauri_specta::collect_commands;
+use tauri_specta::{collect_commands, collect_events};
 
 /// The app version, as declared in `tauri.conf.json`.
 #[tauri::command]
@@ -23,18 +25,20 @@ fn app_version(app: AppHandle) -> String {
 /// Commands exposed to the UI. Their TypeScript types are generated into
 /// `ui/src/lib/bindings.ts` by the `export_bindings` test.
 fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
-    tauri_specta::Builder::<tauri::Wry>::new().commands(collect_commands![
-        app_version,
-        settings::get_settings,
-        settings::save_settings,
-        settings::reset_settings,
-        settings::capture_hotkey,
-        settings::set_hotkey,
-        settings::list_microphones,
-        settings::dismiss_notice,
-        settings::open_logs,
-        settings::open_repo,
-    ])
+    tauri_specta::Builder::<tauri::Wry>::new()
+        .events(collect_events![indicator::IndicatorUpdate])
+        .commands(collect_commands![
+            app_version,
+            settings::get_settings,
+            settings::save_settings,
+            settings::reset_settings,
+            settings::capture_hotkey,
+            settings::set_hotkey,
+            settings::list_microphones,
+            settings::dismiss_notice,
+            settings::open_logs,
+            settings::open_repo,
+        ])
 }
 
 pub fn run() {
@@ -63,6 +67,7 @@ pub fn run() {
                 config.dictation.hotkey = hotkey;
             }
             tray::build(app, i18n::resolve(config.general.ui_language))?;
+            indicator::build(handle);
             dictation::start(handle, config.runtime_config())?;
             // The defaults replaced an unreadable file: say so.
             if settings::has_notice(handle) {

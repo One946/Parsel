@@ -2,6 +2,7 @@
 
 import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 import type { InvokeOptions } from "@tauri-apps/api/core";
+import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
@@ -35,6 +36,11 @@ export const commands = {
 	openRepo: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_repo", undefined, options),
 };
 
+/** Events */
+export const events = {
+	indicatorUpdate: makeEvent<IndicatorUpdate_Serialize, IndicatorUpdate_Deserialize>("indicator-update"),
+};
+
 /* Types */
 export type DictationSettings = {
 	/**
@@ -64,6 +70,40 @@ export type HotkeyError =
 "invalid" | 
 /**  Another app holds it. */
 "occupied";
+
+export type IndicatorError = "model-missing" | "no-microphone" | "mic-unplugged" | "engine-failed" | "insert-failed";
+
+/**  Sent to the Indicatore's page: `view` is `None` when it hides. */
+export type IndicatorUpdate = IndicatorUpdate_Serialize | IndicatorUpdate_Deserialize;
+
+/**  Sent to the Indicatore's page: `view` is `None` when it hides. */
+export type IndicatorUpdate_Deserialize = {
+	view?: IndicatorView_Deserialize | null,
+	lang: Lang,
+	/**  The OS's paste shortcut, for the Fallback appunti. */
+	paste_hint: string,
+};
+
+/**  Sent to the Indicatore's page: `view` is `None` when it hides. */
+export type IndicatorUpdate_Serialize = {
+	view: IndicatorView_Serialize | null,
+	lang: Lang,
+	/**  The OS's paste shortcut, for the Fallback appunti. */
+	paste_hint: string,
+};
+
+/**  What the Indicatore shows. The page picks the text in its language. */
+export type IndicatorView = IndicatorView_Serialize | IndicatorView_Deserialize;
+
+/**  What the Indicatore shows. The page picks the text in its language. */
+export type IndicatorView_Deserialize = 
+/**  Recording. The page counts the seconds from the first `listening`. */
+{ kind: "listening"; latched: boolean; seconds_left?: number | null } | { kind: "transcribing" } | { kind: "waiting-for-engine" } | { kind: "inserted" } | { kind: "copied" } | { kind: "cancelled" } | { kind: "too-short" } | { kind: "silence" } | { kind: "error"; error: IndicatorError };
+
+/**  What the Indicatore shows. The page picks the text in its language. */
+export type IndicatorView_Serialize = 
+/**  Recording. The page counts the seconds from the first `listening`. */
+{ kind: "listening"; latched: boolean; seconds_left: number | null } | { kind: "transcribing" } | { kind: "waiting-for-engine" } | { kind: "inserted" } | { kind: "copied" } | { kind: "cancelled" } | { kind: "too-short" } | { kind: "silence" } | { kind: "error"; error: IndicatorError };
 
 /**  How the transcript is delivered (#5). */
 export type InsertMode = "paste" | "type" | "clipboard-only";
@@ -151,3 +191,29 @@ export type UiLanguage =
 
 /**  When the model leaves (V)RAM after the last Dettatura. */
 export type UnloadAfter = "never" | "5m" | "15m" | "1h";
+
+/* Tauri Specta runtime */
+type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
+
+type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;
+
+function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload: TEmit) => unknown, deserialize?: (payload: any) => TListen) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<TListen>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: TEmit) => serialize ? serialize(payload) : payload;
+
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => __TAURI_EVENT.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    };
+
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => target.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    });
+
+    return Object.assign(fn, base);
+}
