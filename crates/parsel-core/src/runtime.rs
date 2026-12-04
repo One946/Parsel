@@ -7,11 +7,15 @@
 //! transcription or a paste never blocks the hotkey; their results come back
 //! as messages.
 //!
+//! The Motore worker also manages the model (#27): it loads it at startup,
+//! drops it from (V)RAM after a while without Dettature, reloads it when the
+//! next one starts, and switches to another model when the runtime asks.
+//!
 //! The app implements [`AudioSource`], [`Host`] and the workers' payloads
-//! ([`Transcriber`], [`Inserter`]); tests use fakes.
+//! ([`Loader`], [`Inserter`]); tests use fakes.
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -49,6 +53,12 @@ pub enum Msg {
     Inserted(InsertOutcome),
     /// The settings changed: they apply from the next Dettatura.
     Configure(Config),
+    /// Switch the Motore to this model file (`None`: no model). Waits for
+    /// the Dettatura in progress to end.
+    UseModel(Option<PathBuf>),
+    /// Drop the model from (V)RAM after this long without a Dettatura
+    /// (`None`: never).
+    UnloadAfter(Option<Duration>),
     /// Stops [`Runtime::run`].
     Shutdown,
 }
@@ -79,63 +89,199 @@ pub struct TranscribeJob {
     options: TranscribeOptions,
 }
 
+/// What the Motore worker receives.
+pub enum MotoreMsg {
+    Transcribe(TranscribeJob),
+    /// A Dettatura started: load the model if it was dropped, so it is ready
+    /// when the recording ends.
+    Warm,
+    /// Drop the current model and load this one (`None`: no model).
+    Use(Option<PathBuf>),
+    UnloadAfter(Option<Duration>),
+}
+
+/// Loads models for the Motore worker, on its thread.
+pub trait Loader: Send + 'static {
+    /// Runs once, first thing on the worker thread (e.g. registering the
+    /// compute backends).
+    fn init(&mut self) {}
+    fn load(&mut self, model: &Path) -> Result<Box<dyn Transcriber>, LoadError>;
+}
+
+impl<F> Loader for F
+where
+    F: FnMut(&Path) -> Result<Box<dyn Transcriber>, LoadError> + Send + 'static,
+{
+    fn load(&mut self, model: &Path) -> Result<Box<dyn Transcriber>, LoadError> {
+        self(model)
+    }
+}
+
 /// A transcript for the Inserimento worker.
 pub struct InsertJob {
     text: String,
     settings: InsertSettings,
 }
 
-/// Starts the Motore worker: loads the model with `load`, reports
-/// [`EngineStatus`], then transcribes jobs one at a time.
+/// Starts the Motore worker with `model` (`None`: no model yet).
 ///
-/// `load` runs on the worker thread, so the model never has to be `Send`.
-pub fn spawn_transcriber<F>(load: F, tx: Sender<Msg>) -> Sender<TranscribeJob>
-where
-    F: FnOnce() -> Result<Box<dyn Transcriber>, LoadError> + Send + 'static,
-{
-    let (jobs, rx) = mpsc::channel::<TranscribeJob>();
+/// It loads the model, reports [`EngineStatus`], then transcribes jobs one
+/// at a time. After `unload_after` without a job or a [`MotoreMsg::Warm`] it
+/// drops the model; the next `Warm` or job loads it again, reporting
+/// `Loading` then `Ready`. Models never have to be `Send`: they live on the
+/// worker thread.
+pub fn spawn_motore<L: Loader>(
+    loader: L,
+    model: Option<PathBuf>,
+    unload_after: Option<Duration>,
+    tx: Sender<Msg>,
+) -> Sender<MotoreMsg> {
+    let (jobs, rx) = mpsc::channel::<MotoreMsg>();
     std::thread::Builder::new()
         .name("motore".into())
         .spawn(move || {
-            let started = Instant::now();
-            let mut transcriber = match load() {
-                Ok(t) => {
-                    tracing::info!(ms = started.elapsed().as_millis(), "Motore ready");
-                    let _ = tx.send(Msg::Event(Event::Engine(EngineStatus::Ready)));
-                    t
-                }
-                Err(e) => {
-                    tracing::error!("Motore unavailable: {e}");
-                    let _ = tx.send(Msg::Event(Event::Engine(EngineStatus::ModelMissing)));
-                    return;
-                }
+            let mut motore = Motore {
+                loader,
+                model,
+                engine: None,
+                unload_after,
+                last_used: Instant::now(),
+                tx,
             };
-            for job in rx {
-                let started = Instant::now();
-                let result = transcriber
-                    .transcribe(&job.pcm, &job.options)
-                    .map(|t| t.text)
-                    .map_err(|e| e.to_string());
-                tracing::info!(
-                    job = job.id,
-                    audio_ms = job.pcm.len() as u64 * 1000 / u64::from(crate::audio::SAMPLE_RATE),
-                    ms = started.elapsed().as_millis(),
-                    ok = result.is_ok(),
-                    "transcribed"
-                );
-                if tx
-                    .send(Msg::Transcribed {
-                        job: job.id,
-                        result,
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
+            motore.loader.init();
+            motore.load(false);
+            motore.run(rx);
         })
         .expect("spawn motore thread");
     jobs
+}
+
+/// The Motore worker's state.
+struct Motore<L: Loader> {
+    loader: L,
+    model: Option<PathBuf>,
+    /// The loaded model, if it is in memory.
+    engine: Option<Box<dyn Transcriber>>,
+    unload_after: Option<Duration>,
+    /// The last job or `Warm`: the unload timer counts from here.
+    last_used: Instant,
+    tx: Sender<Msg>,
+}
+
+impl<L: Loader> Motore<L> {
+    fn run(&mut self, rx: Receiver<MotoreMsg>) {
+        loop {
+            let msg = match (self.engine.is_some(), self.unload_after) {
+                (true, Some(after)) => {
+                    let wait = after.saturating_sub(self.last_used.elapsed());
+                    match rx.recv_timeout(wait) {
+                        Ok(msg) => msg,
+                        Err(RecvTimeoutError::Timeout) => {
+                            self.engine = None;
+                            tracing::info!(
+                                idle_s = self.last_used.elapsed().as_secs(),
+                                "model dropped from memory"
+                            );
+                            continue;
+                        }
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
+                }
+                _ => match rx.recv() {
+                    Ok(msg) => msg,
+                    Err(_) => return,
+                },
+            };
+            match msg {
+                MotoreMsg::Transcribe(job) => {
+                    if !self.transcribe(job) {
+                        return;
+                    }
+                }
+                MotoreMsg::Warm => {
+                    self.last_used = Instant::now();
+                    if self.engine.is_none() && self.model.is_some() {
+                        self.load(true);
+                    }
+                }
+                MotoreMsg::Use(model) => {
+                    // Release the old model before loading the new one: both
+                    // may not fit in VRAM.
+                    self.engine = None;
+                    self.model = model;
+                    self.load(true);
+                }
+                MotoreMsg::UnloadAfter(after) => self.unload_after = after,
+            }
+        }
+    }
+
+    /// Loads the current model and reports how it went. `again` says the
+    /// runtime last heard something else, so it must hear `Loading` first.
+    fn load(&mut self, again: bool) -> bool {
+        self.last_used = Instant::now();
+        let Some(model) = self.model.clone() else {
+            tracing::warn!("no model to load");
+            self.status(EngineStatus::ModelMissing);
+            return false;
+        };
+        if again {
+            self.status(EngineStatus::Loading);
+        }
+        let started = Instant::now();
+        match self.loader.load(&model) {
+            Ok(engine) => {
+                tracing::info!(ms = started.elapsed().as_millis(), "Motore ready");
+                self.engine = Some(engine);
+                self.last_used = Instant::now();
+                self.status(EngineStatus::Ready);
+                true
+            }
+            Err(e) => {
+                tracing::error!("Motore unavailable: {e}");
+                self.status(EngineStatus::ModelMissing);
+                false
+            }
+        }
+    }
+
+    fn status(&self, status: EngineStatus) {
+        let _ = self.tx.send(Msg::Event(Event::Engine(status)));
+    }
+
+    /// Runs a job, loading the model first if it was dropped. Returns
+    /// `false` once the runtime is gone.
+    fn transcribe(&mut self, job: TranscribeJob) -> bool {
+        if self.engine.is_none() && !self.load(true) {
+            return self
+                .tx
+                .send(Msg::Transcribed {
+                    job: job.id,
+                    result: Err("no model loaded".into()),
+                })
+                .is_ok();
+        }
+        let engine = self.engine.as_mut().expect("loaded above");
+        let started = Instant::now();
+        let result = engine
+            .transcribe(&job.pcm, &job.options)
+            .map(|t| t.text)
+            .map_err(|e| e.to_string());
+        self.last_used = Instant::now();
+        tracing::info!(
+            job = job.id,
+            audio_ms = job.pcm.len() as u64 * 1000 / u64::from(crate::audio::SAMPLE_RATE),
+            ms = started.elapsed().as_millis(),
+            ok = result.is_ok(),
+            "transcribed"
+        );
+        self.tx
+            .send(Msg::Transcribed {
+                job: job.id,
+                result,
+            })
+            .is_ok()
+    }
 }
 
 /// Starts the Inserimento worker. `make` builds the [`Inserter`] on the
@@ -183,7 +329,9 @@ pub struct Runtime<A: AudioSource, H: Host> {
     state: Option<State>,
     audio: A,
     host: H,
-    transcribe: Sender<TranscribeJob>,
+    motore: Sender<MotoreMsg>,
+    /// A model switch waiting for the Dettatura in progress to end.
+    pending_model: Option<Option<PathBuf>>,
     insert: Sender<InsertJob>,
     /// The settings, but the reducer's own: the state has those.
     config: Config,
@@ -204,7 +352,7 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
         config: Config,
         mut audio: A,
         host: H,
-        transcribe: Sender<TranscribeJob>,
+        motore: Sender<MotoreMsg>,
         insert: Sender<InsertJob>,
     ) -> Self {
         audio.select(config.microphone.clone());
@@ -213,7 +361,8 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
             state: Some(State::new(config.dictation, EngineStatus::Loading, mic)),
             audio,
             host,
-            transcribe,
+            motore,
+            pending_model: None,
             insert,
             config,
             recording: false,
@@ -262,6 +411,13 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
                 }
                 self.dispatch(now, Event::SettingsChanged(config.dictation));
                 self.config = config;
+            }
+            Msg::UseModel(model) => {
+                self.pending_model = Some(model);
+                self.switch_model();
+            }
+            Msg::UnloadAfter(after) => {
+                let _ = self.motore.send(MotoreMsg::UnloadAfter(after));
             }
             Msg::Shutdown => {
                 if self.recording {
@@ -343,6 +499,19 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
                 }
             }
         }
+        self.switch_model();
+    }
+
+    /// Sends a pending model switch once no Dettatura is in progress.
+    fn switch_model(&mut self) {
+        let busy = self.state.as_ref().is_some_and(State::busy);
+        if busy {
+            return;
+        }
+        if let Some(model) = self.pending_model.take() {
+            tracing::info!(model = ?model, "switching model");
+            let _ = self.motore.send(MotoreMsg::Use(model));
+        }
     }
 
     fn apply(&mut self, effect: Effect) -> Option<Event> {
@@ -351,6 +520,9 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
                 self.pcm.clear();
                 self.voiced_ms = 0;
                 self.heard_ms = 0;
+                // The model may have been dropped from memory: reload it
+                // while the user speaks.
+                let _ = self.motore.send(MotoreMsg::Warm);
                 match self.audio.start() {
                     Ok(()) => self.recording = true,
                     Err(e) => {
@@ -377,7 +549,7 @@ impl<A: AudioSource, H: Host> Runtime<A, H> {
                     pcm: std::mem::take(&mut self.pcm),
                     options: self.config.transcribe.clone(),
                 };
-                if self.transcribe.send(job).is_err() {
+                if self.motore.send(MotoreMsg::Transcribe(job)).is_err() {
                     return Some(Event::TranscriptFailed("the Motore is not running".into()));
                 }
             }

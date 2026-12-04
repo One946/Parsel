@@ -11,6 +11,7 @@ pub mod dictation;
 pub mod engine;
 pub mod inserter;
 pub mod insertion;
+pub mod models;
 pub mod runtime;
 pub mod settings;
 pub mod transcriber;

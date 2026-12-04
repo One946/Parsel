@@ -30,6 +30,23 @@ export const commands = {
 	listMicrophones: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("list_microphones", undefined, options),
 	/**  Hides the notice about the unreadable settings file. */
 	dismissNotice: (options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_notice", undefined, options),
+	/**  `Fatto` in the welcome box. */
+	finishOnboarding: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView_Serialize>("finish_onboarding", undefined, options),
+	/**
+	 *  The Modello section's state. Also checks files put there by hand since
+	 *  the last look.
+	 */
+	getModels: (options?: InvokeOptions) => __TAURI_INVOKE<ModelsView_Serialize>("get_models", undefined, options),
+	/**  Starts downloading `id` (or resumes it). `Riscarica` and `Riprova` too. */
+	downloadModel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ModelsView_Serialize>("download_model", { id }, options),
+	/**  Stops a download, or throws away a stopped one: the `.part` is deleted. */
+	cancelDownload: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ModelsView_Serialize>("cancel_download", { id }, options),
+	/**  Deletes a downloaded model. Not the active one: switch first. */
+	deleteModel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ModelsView_Serialize>("delete_model", { id }, options),
+	/**  Makes a downloaded model the active one. */
+	useModel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ModelsView_Serialize>("use_model", { id }, options),
+	/**  Opens the models folder in the file manager. */
+	openModelsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_models_folder", undefined, options),
 	/**  Opens the log folder in the file manager. */
 	openLogs: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_logs", undefined, options),
 	/**  Opens Parsel's repository in the browser. */
@@ -39,6 +56,7 @@ export const commands = {
 /** Events */
 export const events = {
 	indicatorUpdate: makeEvent<IndicatorUpdate_Serialize, IndicatorUpdate_Deserialize>("indicator-update"),
+	modelsView: makeEvent<ModelsView_Serialize, ModelsView_Deserialize>("models-view"),
 };
 
 /* Types */
@@ -57,6 +75,11 @@ export type DictationSettings = {
 	microphone: string,
 	sound: boolean,
 };
+
+/**  Why a download failed. */
+export type Failure = 
+/**  In MB. */
+{ kind: "no-space"; needed_mb: number; available_mb: number } | { kind: "network"; message: string } | { kind: "hash" } | { kind: "disk"; message: string };
 
 export type GeneralSettings = {
 	autostart: boolean,
@@ -124,9 +147,78 @@ export type Mode =
 "hybrid" | "push-to-talk" | "toggle";
 
 export type ModelSettings = {
-	/**  A model id from the catalog (#14). */
+	/**  A model id from the catalog (#14): [`crate::models::CATALOG`]. */
 	active: string,
 	unload_after: UnloadAfter,
+};
+
+/**
+ *  A model's state, for the Modello section. Sizes in bytes: models are
+ *  under 4 GB.
+ */
+export type ModelState = { kind: "missing" } | 
+/**  A download stopped part way: `Riprendi`. */
+{ kind: "partial"; bytes: number } | 
+/**  `speed` in bytes per second. */
+{ kind: "downloading"; bytes: number; speed: number } | 
+/**  Checking the SHA-256 of a file put there by hand. */
+{ kind: "verifying" } | { kind: "ready" } | 
+/**  `Riscarica`. */
+{ kind: "corrupt" } | 
+/**  `Riprova`. `bytes` were kept for the next attempt. */
+{ kind: "failed"; error: Failure; bytes: number };
+
+export type ModelView = {
+	id: string,
+	/**  "turbo Q8_0". */
+	name: string,
+	file: string,
+	/**  Where it downloads from, for a download by hand. */
+	url: string,
+	/**  In bytes. */
+	size: number,
+	state: ModelState,
+	active: boolean,
+};
+
+/**
+ *  Everything the Modello section shows. Also an event: sent on every
+ *  change, and while downloading.
+ */
+export type ModelsView = ModelsView_Serialize | ModelsView_Deserialize;
+
+/**
+ *  Everything the Modello section shows. Also an event: sent on every
+ *  change, and while downloading.
+ */
+export type ModelsView_Deserialize = {
+	models: ModelView[],
+	/**  The active model's id. */
+	active: string,
+	/**  "CUDA", "Vulkan", "Metal", "CPU", once the Motore has started. */
+	backend?: string | null,
+	/**  The Motore found no GPU: small Q5_K_M is preselected. */
+	cpu_only: boolean,
+	/**  An NVIDIA GPU without the CUDA backend: suggest installing CUDA 12. */
+	cuda_hint: boolean,
+	folder: string,
+};
+
+/**
+ *  Everything the Modello section shows. Also an event: sent on every
+ *  change, and while downloading.
+ */
+export type ModelsView_Serialize = {
+	models: ModelView[],
+	/**  The active model's id. */
+	active: string,
+	/**  "CUDA", "Vulkan", "Metal", "CPU", once the Motore has started. */
+	backend: string | null,
+	/**  The Motore found no GPU: small Q5_K_M is preselected. */
+	cpu_only: boolean,
+	/**  An NVIDIA GPU without the CUDA backend: suggest installing CUDA 12. */
+	cuda_hint: boolean,
+	folder: string,
 };
 
 /**  Which OS the window runs on: the paste presets and key names differ. */

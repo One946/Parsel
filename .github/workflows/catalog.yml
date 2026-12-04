@@ -1,0 +1,38 @@
+name: Model catalog
+
+# Checks the model catalog (#14) against Hugging Face without downloading the
+# files (#18): once a week, and whenever the catalog changes. A failure means a
+# `handy-computer` repo moved or vanished, the signal #14 set for revisiting
+# the choice of using their files.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - crates/parsel-core/src/models/mod.rs
+      - crates/parsel-bench/**
+      - .github/workflows/catalog.yml
+  push:
+    branches: [main]
+    paths:
+      - crates/parsel-core/src/models/mod.rs
+      - crates/parsel-bench/**
+      - .github/workflows/catalog.yml
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify-catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: catalog
+      - name: parsel-bench verify-catalog
+        run: cargo run --locked -p parsel-bench -- verify-catalog

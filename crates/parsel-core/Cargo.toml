@@ -18,13 +18,16 @@ metal = ["engine", "transcribe-cpp/metal"]
 specta = ["dep:specta"]
 
 [dependencies]
+fs4 = "1.1.1"
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.11.3"
 # Specta v2 is in beta: pinned like the app's tauri-specta.
 specta = { version = "=2.0.0-rc.28", features = ["derive"], optional = true }
 thiserror = "2"
 toml = "1"
 tracing = "0.1"
 transcribe-cpp = { version = "0.5.2", default-features = false, optional = true }
+ureq = "3.5.2"
 
 [dev-dependencies]
 hound = "3"

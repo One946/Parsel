@@ -1,16 +1,18 @@
 //! The settings in the app: `settings.toml` loaded at startup, and the
 //! commands the settings window uses (#26). A change is saved and applied at
-//! once: to the Dettatura runtime, the tray, the window.
+//! once: to the Dettatura runtime, the Motore's model (#27), login autostart,
+//! the tray, the window.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use parsel_core::settings::{self, Lang, Settings};
 use tauri::{AppHandle, Manager};
+use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::hotkey::{self, HotkeyError};
-use crate::{audio, dictation, i18n, tray, window};
+use crate::{audio, dictation, i18n, models, tray, window};
 
 const REPO_URL: &str = "https://github.com/One946/Parsel";
 
@@ -43,6 +45,46 @@ pub fn load(app: &AppHandle) -> tauri::Result<Settings> {
 /// Whether startup moved an unreadable file aside: the window must say so.
 pub fn has_notice(app: &AppHandle) -> bool {
     app.state::<Store>().backup.lock().unwrap().is_some()
+}
+
+/// The settings now.
+pub fn current(app: &AppHandle) -> Settings {
+    app.state::<Store>().settings.lock().unwrap().clone()
+}
+
+/// Makes catalog model `id` the active one; the Motore follows.
+pub fn set_active_model(app: &AppHandle, id: &str) {
+    update(app, |s| s.model.active = id.to_owned());
+}
+
+/// Ends the first run (`Fatto`, or the window closed): the welcome box goes
+/// away, and Parsel starts at login if its box was left ticked (#15, #16).
+pub fn complete_onboarding(app: &AppHandle) {
+    let s = current(app);
+    if s.general.onboarding_done {
+        return;
+    }
+    update(app, |s| s.general.onboarding_done = true);
+    set_autostart(app, s.general.autostart);
+    tracing::info!(autostart = s.general.autostart, "onboarding done");
+}
+
+/// Registers Parsel to start at login, or removes it. Never during the first
+/// run: only once it is over.
+fn set_autostart(app: &AppHandle, enabled: bool) {
+    let launcher = app.autolaunch();
+    if launcher.is_enabled().ok() == Some(enabled) {
+        return;
+    }
+    let result = if enabled {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    };
+    match result {
+        Ok(()) => tracing::info!(enabled, "login autostart set"),
+        Err(e) => tracing::error!(enabled, "login autostart not set: {e}"),
+    }
 }
 
 /// Sets the hotkey actually registered at startup, if it differs.
@@ -79,6 +121,17 @@ fn apply(app: &AppHandle, old: &Settings, new: &Settings) {
     let config = new.runtime_config();
     if config != old.runtime_config() {
         dictation::configure(app, config);
+    }
+    if new.model.active != old.model.active {
+        tracing::info!(model = %new.model.active, "active model changed");
+        dictation::use_model(app, models::ready_path(app, &new.model.active));
+        models::emit(app);
+    }
+    if new.model.unload_after != old.model.unload_after {
+        dictation::unload_after(app, new.model.unload_after.duration());
+    }
+    if new.general.autostart != old.general.autostart && new.general.onboarding_done {
+        set_autostart(app, new.general.autostart);
     }
     if new.general.ui_language != old.general.ui_language {
         let lang = i18n::resolve(new.general.ui_language);
@@ -213,6 +266,14 @@ pub fn set_hotkey(app: AppHandle, hotkey: String) -> Result<SettingsView, Hotkey
 #[specta::specta]
 pub async fn list_microphones() -> Vec<String> {
     audio::microphones()
+}
+
+/// `Fatto` in the welcome box.
+#[tauri::command]
+#[specta::specta]
+pub fn finish_onboarding(app: AppHandle) -> SettingsView {
+    complete_onboarding(&app);
+    view(&app, None)
 }
 
 /// Hides the notice about the unreadable settings file.

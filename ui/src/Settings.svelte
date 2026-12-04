@@ -32,6 +32,7 @@
     type UiLanguage,
   } from './lib/bindings'
   import HotkeyField from './HotkeyField.svelte'
+  import ModelSection from './ModelSection.svelte'
   import { texts } from './lib/i18n'
   import { orderLanguages } from './lib/languages'
   import { estimateTokens, MAX_TOKENS } from './lib/vocabulary'
@@ -294,10 +295,20 @@
           </label>
         </section>
       {:else if section === 'model'}
-        <section>
-          <p class="placeholder">{t.modelPlaceholder}</p>
-        </section>
+        <ModelSection {view} {t} {layout} {change} onsettings={show} />
       {:else}
+        <section>
+          <h2>{t.autostart}</h2>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={s.general.autostart}
+              onchange={(e) => change((n) => (n.general.autostart = e.currentTarget.checked))}
+            />
+            {t.autostartLabel}
+          </label>
+        </section>
+
         <section>
           <h2><label for="ui-language">{t.uiLanguage}</label></h2>
           <select
@@ -457,9 +468,6 @@
   .row {
     display: flex;
     gap: 8px;
-  }
-  .placeholder {
-    color: var(--muted);
   }
   .about {
     display: flex;

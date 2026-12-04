@@ -40,7 +40,7 @@ pub const AUTO_LANGUAGE: &str = "auto";
 /// `dictation.microphone` for the OS's default input, following its changes.
 pub const SYSTEM_MICROPHONE: &str = "system-default";
 /// The catalog id of the default model (#14).
-pub const DEFAULT_MODEL: &str = "whisper-large-v3-turbo-q8_0";
+pub const DEFAULT_MODEL: &str = crate::models::DEFAULT;
 
 /// The languages Whisper knows, as ISO 639-1 codes (plus `haw` and `yue`,
 /// which have none), in the model's order.
@@ -104,7 +104,7 @@ pub struct InsertionSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct ModelSettings {
-    /// A model id from the catalog (#14).
+    /// A model id from the catalog (#14): [`crate::models::CATALOG`].
     pub active: String,
     pub unload_after: UnloadAfter,
 }
@@ -131,6 +131,20 @@ pub enum UnloadAfter {
     FifteenMinutes,
     #[serde(rename = "1h")]
     OneHour,
+}
+
+impl UnloadAfter {
+    /// How long the model stays in memory without a Dettatura; `None`: for
+    /// ever.
+    pub fn duration(self) -> Option<std::time::Duration> {
+        let minutes = match self {
+            UnloadAfter::Never => return None,
+            UnloadAfter::FiveMinutes => 5,
+            UnloadAfter::FifteenMinutes => 15,
+            UnloadAfter::OneHour => 60,
+        };
+        Some(std::time::Duration::from_secs(minutes * 60))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -322,7 +336,7 @@ pub fn parse(text: &str) -> Result<(Settings, Vec<String>), toml::de::Error> {
     let m = ModelSettings::default();
     let model = ModelSettings {
         active: r.get("model", "active", m.active, |a: &String| {
-            !a.trim().is_empty()
+            crate::models::find(a).is_some()
         }),
         unload_after: r.get("model", "unload_after", m.unload_after, any),
     };
