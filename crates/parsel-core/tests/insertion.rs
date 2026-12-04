@@ -122,6 +122,11 @@ const ADMIN: Target = Target {
     elevated: true,
 };
 
+/// The log line of a paste with the OS's default shortcut (`CmdV` on macOS).
+fn default_paste() -> String {
+    format!("paste {:?}", PasteKeys::default())
+}
+
 type Ins = Inserimento<FakeClipboard, FakeKeys, FakeForeground>;
 
 fn setup(settings: InsertSettings) -> (Ins, Shared) {
@@ -167,7 +172,7 @@ fn log(w: &Shared) -> Vec<String> {
 fn restores_after_the_read_and_a_quiet_spell() {
     let (mut ins, w) = setup(InsertSettings::default());
     assert_eq!(ins.insert(0, "ciao"), InsertOutcome::Inserted);
-    assert_eq!(log(&w), ["offer ciao", "paste CtrlV"]);
+    assert_eq!(log(&w), ["offer ciao", default_paste().as_str()]);
 
     // The target reads at 50 ms.
     run_until(&mut ins, 0, 50);
@@ -354,7 +359,7 @@ fn auto_send_presses_enter_after_the_text() {
         ..Default::default()
     });
     ins.insert(0, "ciao");
-    assert_eq!(log(&w), ["offer ciao", "paste CtrlV", "enter"]);
+    assert_eq!(log(&w), ["offer ciao", default_paste().as_str(), "enter"]);
 }
 
 // --- Spacing -------------------------------------------------------------------
@@ -364,7 +369,7 @@ fn consecutive_dettature_in_one_window_get_a_space() {
     let (mut ins, w) = setup(InsertSettings::default());
     ins.insert(0, "andrò là");
     ins.insert(5_000, "controlla");
-    assert_eq!(log(&w)[2..], ["offer  controlla", "paste CtrlV"]);
+    assert_eq!(log(&w)[2..], ["offer  controlla", default_paste().as_str()]);
 }
 
 #[test]
