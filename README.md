@@ -4,12 +4,12 @@ A system-wide, hotkey-driven **speech-to-text** desktop app.
 
 Press a hotkey, speak, and the transcribed text is typed into whatever window has focus: a terminal running an AI coding assistant, a browser, an editor. The primary use case is dictating prompts to AI agents from the terminal, but it works anywhere you can type.
 
-> **Status: early development.** The design is settled (see the `wayfinder:map` issue in GitHub Issues); implementation is underway, Windows first.
+> **Status: early development.** The design is settled (see the `wayfinder:map` issue in GitHub Issues); Windows is released, macOS is available as a preview, Linux X11 is next.
 
 ## Goals
 
 - **Works everywhere**: transcribed text is typed into the focused window, with the clipboard as a fallback.
-- **Hotkey activation**: a single key (`Pause` on Windows/Linux, Caps Lock on macOS by default). Tap to start and tap again to stop, or hold to speak and release to transcribe. Pure push-to-talk and toggle modes are available as options.
+- **Hotkey activation**: a single key (`Pause` on Windows/Linux by default; Caps Lock on macOS is planned, `⌃⇧Space` for now). Tap to start and tap again to stop, or hold to speak and release to transcribe. Pure push-to-talk and toggle modes are available as options.
 - **Multilingual**: automatic language detection across major languages, with an optional default language. Mixed speech (e.g. Italian with English technical terms) is a first-class case.
 - **Local and free**: transcription runs on your machine by default. No paid services, no usage costs.
 - **Fast**: under ~2 seconds from releasing the key to text appearing, for a ~15-second utterance on mid-range hardware.
@@ -46,7 +46,37 @@ The installer is per-user: it installs into `%LOCALAPPDATA%\Parsel` and needs no
 - **Vulkan** on any recent GPU, through its normal driver. Nothing to install.
 - **CPU** otherwise.
 
-### macOS and Linux
+### macOS (preview)
+
+Requires a Mac with Apple Silicon (M1 or later) and macOS 13 or later. Download `Parsel_<version>_aarch64.dmg` from the [Releases](https://github.com/One946/Parsel/releases) page and check it against `SHA256SUMS-macOS.txt`:
+
+```sh
+shasum -a 256 Parsel_0.1.0_aarch64.dmg
+```
+
+Open the `.dmg` and drag Parsel into Applications. The speech model is not in the `.dmg`: Parsel downloads it on first run. Transcription runs on the GPU through Metal.
+
+**Gatekeeper.** Parsel is signed ad-hoc but not notarized, so the first time macOS says it cannot verify the app. On macOS 15 and later, open System Settings → Privacy & Security, scroll down and click **Open Anyway** next to the message about Parsel, then confirm. On macOS 13 and 14, right-click Parsel in Applications and choose **Open**. Alternatively, from Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Parsel.app
+```
+
+**Permissions.** Parsel needs two permissions, in System Settings → Privacy & Security:
+
+- **Microphone**: macOS asks the first time you dictate.
+- **Accessibility**: needed to paste the text into the focused window. Add Parsel to the list (the `+` button), turn it on, then quit Parsel from the menu bar and open it again: Parsel checks this permission only at startup. Without it, the Dictation ends with an error and the text is not inserted.
+
+An ad-hoc signed app gets a new identity at every update, so macOS may forget both permissions after updating Parsel: turn them off and on again, or remove Parsel from the list and add it again.
+
+**Preview limits.** The macOS port is not finished ([#30](https://github.com/One946/Parsel/issues/30)):
+
+- The hotkey is `⌃⇧Space` (Control+Shift+Space), not Caps Lock.
+- The Indicatore has an opaque background and may take the focus from the window you are dictating into.
+- The clipboard is restored after a fixed delay rather than as soon as the paste is done.
+- There is no guided setup for the permissions ([#17](https://github.com/One946/Parsel/issues/17)).
+
+### Linux
 
 Not supported yet.
 
@@ -86,7 +116,7 @@ To build the Windows installer locally: `scripts\msvc.cmd pnpm tauri build` (in 
 Releasing:
 
 1. Set the version in `src-tauri/tauri.conf.json`, `Cargo.toml` and `package.json`.
-2. Push a tag `v<version>`. The `Release` workflow builds the installer and attaches it, with its SHA-256 checksums, to a **draft** release.
+2. Push a tag `v<version>`. The `Release` workflow builds the Windows and macOS installers and attaches them, with their SHA-256 checksums, to a **draft** release.
 3. Install the draft's installer and run the [manual checklist](docs/testing/manual-checklist.md); run `parsel-bench` on the reference machine and compare with the baseline ([`bench/README.md`](bench/README.md)).
 4. Publish the draft.
 
