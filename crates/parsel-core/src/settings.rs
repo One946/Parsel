@@ -29,10 +29,12 @@ pub const FILE_NAME: &str = "settings.toml";
 /// Where an unreadable file is moved, next to [`FILE_NAME`].
 pub const BACKUP_NAME: &str = "settings.toml.bak";
 
-/// The Dettatura hotkey, as a physical key code (#6). On macOS Caps Lock,
-/// remapped to F13.
+/// The Dettatura hotkey, as a physical key code (#6). On macOS the fallback
+/// `⌃⇧Space` of #6, until Caps Lock remapped to F13 with `hidutil` is verified
+/// (#11) and wired in (#30): Caps Lock alone does not work as a global
+/// shortcut.
 #[cfg(target_os = "macos")]
-pub const DEFAULT_HOTKEY: &str = "CapsLock";
+pub const DEFAULT_HOTKEY: &str = "Control+Shift+Space";
 #[cfg(not(target_os = "macos"))]
 pub const DEFAULT_HOTKEY: &str = "Pause";
 /// `dictation.language` for "let the model detect it".
