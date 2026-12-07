@@ -61,9 +61,9 @@ const VC_RUNTIME: [&str; 3] = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140
 /// that environment (`scripts\msvc.cmd` locally, `ilammy/msvc-dev-cmd` in CI).
 fn stage_vc_runtime(dest: &Path) {
     println!("cargo:rerun-if-env-changed=VCToolsRedistDir");
-    let redist = env::var_os("VCToolsRedistDir").map(PathBuf::from).expect(
-        "VCToolsRedistDir is not set: build from the MSVC environment (scripts\\msvc.cmd)",
-    );
+    let redist = env::var_os("VCToolsRedistDir")
+        .map(PathBuf::from)
+        .expect("VCToolsRedistDir is not set: build from the MSVC environment (scripts\\msvc.cmd)");
     let arch = redist.join("x64");
     let crt = fs::read_dir(&arch)
         .unwrap_or_else(|e| panic!("read {}: {e}", arch.display()))
