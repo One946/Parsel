@@ -31,7 +31,7 @@ Press a hotkey, speak, and the transcribed text is typed into whatever window ha
 Requires Windows 10 or 11, x64. Download `Parsel_<version>_x64-setup.exe` from the [Releases](https://github.com/One946/Parsel/releases) page and check it against `SHA256SUMS-Windows.txt`:
 
 ```powershell
-Get-FileHash .\Parsel_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Parsel_0.2.0_x64-setup.exe -Algorithm SHA256
 ```
 
 The installer is per-user: it installs into `%LOCALAPPDATA%\Parsel` and needs no administrator rights. Uninstall it from Settings → Apps. The speech model is not in the installer: Parsel downloads it on first run.
@@ -51,7 +51,7 @@ The installer is per-user: it installs into `%LOCALAPPDATA%\Parsel` and needs no
 Requires a Mac with Apple Silicon (M1 or later) and macOS 13 or later. Download `Parsel_<version>_aarch64.dmg` from the [Releases](https://github.com/One946/Parsel/releases) page and check it against `SHA256SUMS-macOS.txt`:
 
 ```sh
-shasum -a 256 Parsel_0.1.0_aarch64.dmg
+shasum -a 256 Parsel_0.2.0_aarch64.dmg
 ```
 
 Open the `.dmg` and drag Parsel into Applications. The speech model is not in the `.dmg`: Parsel downloads it on first run. Transcription runs on the GPU through Metal.
