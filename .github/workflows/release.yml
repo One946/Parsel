@@ -12,7 +12,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    branches: [task/macos-build] # TEMP: remove before merging
   workflow_dispatch:
     inputs:
       os:
