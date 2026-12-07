@@ -2901,7 +2901,7 @@ dependencies = [
 
 [[package]]
 name = "parsel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "cpal",
@@ -2928,7 +2928,7 @@ dependencies = [
 
 [[package]]
 name = "parsel-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hound",
  "parsel-core",
@@ -2939,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "parsel-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "fs4",
@@ -2959,7 +2959,7 @@ dependencies = [
 
 [[package]]
 name = "parsel-win32"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "parsel-core",
  "tracing",
