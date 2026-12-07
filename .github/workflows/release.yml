@@ -4,10 +4,21 @@ name: Release
 # their SHA-256 checksums, to a draft GitHub release (#16, #29). The draft is
 # published by hand once the manual checklist and parsel-bench have run
 # (docs/testing/manual-checklist.md, bench/README.md).
+#
+# Run by hand (Actions → Release → Run workflow), it builds the installer for
+# one OS and keeps it as a workflow artifact, with no release: to try a build
+# before tagging.
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      os:
+        description: Runner to build on
+        type: choice
+        options: [macos-latest, windows-2022]
+        default: macos-latest
 
 permissions:
   contents: write
@@ -17,18 +28,19 @@ env:
 
 jobs:
   build:
-    name: ${{ matrix.os }}
+    # Not just the OS: the CI jobs are named after it, and main's ruleset requires
+    # them by name.
+    name: release ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         # windows-2022, not windows-latest: windows-latest ships only Visual
         # Studio 2026, which CUDA 12's nvcc refuses as a host compiler (see ci.yml).
-        os: [windows-2022, macos-latest, ubuntu-22.04]
-        # macOS (arm64, .dmg) and Linux (.deb on 22.04 + AppImage) are not
-        # supported yet: drop each line when its porting ticket lands
-        # (#30 macOS, #31 Linux X11).
+        # macos-latest is Apple Silicon: the .dmg is arm64 only (#16).
+        os: ${{ fromJSON(github.ref_type == 'tag' && '["windows-2022","macos-latest","ubuntu-22.04"]' || format('["{0}"]', inputs.os || 'macos-latest')) }}
+        # Linux (.deb on 22.04 + AppImage) is not supported yet: drop this when
+        # its porting ticket lands (#31).
         exclude:
-          - os: macos-latest
           - os: ubuntu-22.04
     runs-on: ${{ matrix.os }}
     # A release build compiles ggml-cuda from scratch.
@@ -37,6 +49,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: The tag matches the app version
+        if: github.ref_type == 'tag'
         shell: bash
         run: |
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
@@ -66,22 +79,23 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Without a tag, tauri-action only builds: nothing is released.
       - name: Build and upload the installers
         id: tauri
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: Parsel ${{ github.ref_name }}
           releaseDraft: true
           prerelease: false
           releaseBody: |
-            **Windows only.** macOS and Linux are not supported yet.
+            **Windows**: download `Parsel_*_x64-setup.exe` and check it against `SHA256SUMS-Windows.txt`. The installer is per-user and needs no administrator rights. It is not signed: Windows SmartScreen asks for confirmation the first time ("More info → Run anyway").
 
-            Download `Parsel_*_x64-setup.exe` and check it against `SHA256SUMS-Windows.txt`. The installer is per-user and needs no administrator rights.
+            **macOS (preview, Apple Silicon only)**: download `Parsel_*_aarch64.dmg` and check it against `SHA256SUMS-macOS.txt`. The app is not notarized: macOS blocks it the first time, allow it in System Settings → Privacy & Security → "Open Anyway". The macOS port is not finished (#30): the hotkey is `⌃⇧Space`, and the Indicatore may take the focus.
 
-            The installers are not signed: Windows SmartScreen asks for confirmation the first time ("More info → Run anyway"). See the "Installation" section of the README for that, Smart App Control and the optional CUDA 12.x runtime (about 2× faster on NVIDIA GPUs).
+            Linux is not supported yet. See the "Installation" section of the README for the details, Smart App Control and the optional CUDA 12.x runtime on Windows.
 
       - name: SHA-256 checksums
         shell: bash
@@ -90,9 +104,24 @@ jobs:
           ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
         run: |
           files=$(node -e 'for (const p of JSON.parse(process.env.ARTIFACTS)) console.log(p)' | grep -E '\.(exe|msi|dmg|deb|AppImage)$')
+          sum="sha256sum"
+          command -v sha256sum >/dev/null || sum="shasum -a 256"
           : > "SHA256SUMS-$RUNNER_OS.txt"
           while IFS= read -r f; do
-            (cd "$(dirname "$f")" && sha256sum "$(basename "$f")") >> "SHA256SUMS-$RUNNER_OS.txt"
+            (cd "$(dirname "$f")" && $sum "$(basename "$f")") >> "SHA256SUMS-$RUNNER_OS.txt"
           done <<< "$files"
           cat "SHA256SUMS-$RUNNER_OS.txt"
-          gh release upload "$GITHUB_REF_NAME" "SHA256SUMS-$RUNNER_OS.txt" --clobber
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            gh release upload "$GITHUB_REF_NAME" "SHA256SUMS-$RUNNER_OS.txt" --clobber
+          fi
+
+      - name: Keep the installer as an artifact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: parsel-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            target/release/bundle/dmg/*.dmg
+            target/release/bundle/nsis/*-setup.exe
+            SHA256SUMS-${{ runner.os }}.txt

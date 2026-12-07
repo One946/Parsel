@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged by Tauri into the bundle's Info.plist: macOS shows it when it asks for the microphone. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Parsel records your voice while you dictate and transcribes it on this Mac.</string>
+</dict>
+</plist>

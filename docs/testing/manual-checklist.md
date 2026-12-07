@@ -31,7 +31,29 @@ Before starting: a speech model is downloaded and active, and the settings are a
 
 ## macOS
 
-Not supported yet (#30). To add with the port: the same checks, plus the Caps Lock → F13 hotkey and paste into Claude Code on iTerm2 and Terminal.app.
+Preview build (#30 is not done): the hotkey is `⌃⇧Space`, the Indicatore is opaque and the clipboard is restored after a timeout. The checks below cover what the preview ships; the Caps Lock → F13 hotkey and the Indicatore with `tauri-nspanel` join them with #30. On a Mac with Apple Silicon.
+
+### Installer
+
+| ID | Check | Expected |
+|---|---|---|
+| M-I1 | Open `Parsel_<version>_aarch64.dmg`, drag Parsel into Applications and open it. Get past Gatekeeper as the README says. | Parsel starts: its icon is in the menu bar and the welcome screen opens. |
+| M-I2 | In Terminal: `codesign -dv --entitlements - /Applications/Parsel.app`. | `Signature=adhoc`, `flags=0x10002(adhoc,runtime)` and the entitlement `com.apple.security.device.audio-input`. |
+| M-I3 | Dictate for the first time. | macOS asks for the microphone, with the text from `Info.plist`. After allowing it, the Dictation records. In the log (`~/Library/Logs/dev.parsel.app`), the line `Motore backends registered` says `metal`. |
+| M-I4 | Grant Accessibility (System Settings → Privacy & Security → Accessibility), quit Parsel from the menu bar and open it again. | Parsel starts again, with no new prompt for the microphone. |
+| M-I5 | Quit Parsel and move it to the Trash. | No Parsel process is left (Activity Monitor). |
+
+### Dictation and Inserimento
+
+| ID | Check | Expected |
+|---|---|---|
+| M-1 | **Accents.** In TextEdit, dictate "Perché è già così, più o meno, là." Repeat with the Inserimento mode `type`. | `àèéìòù` come out right in both modes. |
+| M-2 | **Paste in Claude Code.** In Terminal.app running Claude Code, dictate three or four sentences, with automatic Enter off. Then turn automatic Enter on and dictate again. Repeat in iTerm2. | The whole text lands in the prompt as one paste and is not submitted. With automatic Enter on, it is submitted once, after the whole text. |
+| M-3 | **Without Accessibility.** Turn Accessibility off for Parsel, quit it, open it again and dictate in TextEdit. | The Indicatore shows an error and the log says `keyboard simulation unavailable`. Turning Accessibility back on and restarting Parsel makes the paste work again. |
+| M-4 | **Clipboard restore.** Copy a word, dictate into TextEdit, wait two seconds, then paste with `⌘V`. | The transcript is inserted and the next `⌘V` pastes the copied word. |
+| M-5 | **Hotkey.** In TextEdit, tap `⌃⇧Space`, speak, tap again; then hold it, speak and release. | Both start and stop a Dictation; the space is not typed into TextEdit. |
+| M-6 | **Indicatore and focus.** In TextEdit, with the cursor blinking, start and stop a Dictation. | Record what happens: whether the Indicatore appears, whether TextEdit keeps the focus (the caret keeps blinking, the text is inserted there). Not a release blocker for the preview: it feeds #11. |
+| M-7 | **Idle use.** With no Dictation for 10 minutes and the model unloaded, open Activity Monitor. | Record Parsel's memory and CPU (with its `WebKit` processes), for #11. |
 
 ## Linux X11
 
