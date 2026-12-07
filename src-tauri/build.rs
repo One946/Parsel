@@ -10,6 +10,8 @@
 //! On Windows the modules link the VC++ runtime dynamically (`/MD`), so its
 //! DLLs are staged app-local next to them (#16, #29): Windows 10/11 ship the
 //! UCRT but not necessarily `msvcp140`/`vcruntime140`.
+//!
+//! On macOS it also links clang's runtime: see [`link_clang_rt`].
 
 use std::{
     env, fs,
@@ -18,7 +20,35 @@ use std::{
 
 fn main() {
     stage_transcribe_libs();
+    link_clang_rt();
     tauri_build::build()
+}
+
+/// ggml's Metal backend checks the OS version with `@available`. When the
+/// deployment target is older than the version checked (the bundle's is 13.0,
+/// from `tauri.macos.conf.json`, and `tauri build` exports it), clang compiles
+/// the check into a call to `__isPlatformVersionAtLeast`, which lives in
+/// clang's runtime, `libclang_rt.osx.a`. rustc links with `-nodefaultlibs`, so
+/// that library is not linked unless asked for.
+fn link_clang_rt() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    let out = std::process::Command::new("clang")
+        .arg("--print-resource-dir")
+        .output()
+        .expect("run clang --print-resource-dir");
+    assert!(out.status.success(), "clang --print-resource-dir failed");
+    let dir = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+        .join("lib")
+        .join("darwin");
+    assert!(
+        dir.join("libclang_rt.osx.a").is_file(),
+        "no libclang_rt.osx.a in {}",
+        dir.display()
+    );
+    println!("cargo:rustc-link-search=native={}", dir.display());
+    println!("cargo:rustc-link-lib=static=clang_rt.osx");
 }
 
 fn stage_transcribe_libs() {
