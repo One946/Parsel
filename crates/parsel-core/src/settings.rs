@@ -39,6 +39,8 @@ pub const DEFAULT_HOTKEY: &str = "Control+Shift+Space";
 pub const DEFAULT_HOTKEY: &str = "Pause";
 /// `dictation.language` for "let the model detect it".
 pub const AUTO_LANGUAGE: &str = "auto";
+/// `dictation.spoken_languages` by default: the interface's languages.
+pub const DEFAULT_SPOKEN: &[&str] = &["it", "en"];
 /// `dictation.microphone` for the OS's default input, following its changes.
 pub const SYSTEM_MICROPHONE: &str = "system-default";
 /// The catalog id of the default model (#14).
@@ -74,6 +76,10 @@ pub struct DictationSettings {
     pub mode: Mode,
     /// [`AUTO_LANGUAGE`] or one of [`LANGUAGES`].
     pub language: String,
+    /// The languages the user speaks, from [`LANGUAGES`]: with
+    /// [`AUTO_LANGUAGE`], a detected language outside these is not trusted
+    /// (#43). Never empty.
+    pub spoken_languages: Vec<String>,
     /// Terms the model should expect: Whisper's `initial_prompt`.
     pub vocabulary: String,
     /// [`SYSTEM_MICROPHONE`] or a device name.
@@ -87,6 +93,7 @@ impl Default for DictationSettings {
             hotkey: DEFAULT_HOTKEY.into(),
             mode: Mode::default(),
             language: AUTO_LANGUAGE.into(),
+            spoken_languages: DEFAULT_SPOKEN.iter().map(|&l| l.into()).collect(),
             vocabulary: String::new(),
             microphone: SYSTEM_MICROPHONE.into(),
             sound: true,
@@ -224,6 +231,7 @@ impl Settings {
             transcribe: TranscribeOptions {
                 language: (d.language != AUTO_LANGUAGE).then(|| d.language.clone()),
                 prompt: (!vocabulary.is_empty()).then(|| vocabulary.to_owned()),
+                spoken: d.spoken_languages.clone(),
             },
             insert: InsertSettings {
                 mode: self.insertion.mode,
@@ -323,6 +331,12 @@ pub fn parse(text: &str) -> Result<(Settings, Vec<String>), toml::de::Error> {
         language: r.get("dictation", "language", d.language, |l: &String| {
             l == AUTO_LANGUAGE || LANGUAGES.contains(&l.as_str())
         }),
+        spoken_languages: r.get(
+            "dictation",
+            "spoken_languages",
+            d.spoken_languages,
+            |l: &Vec<String>| valid_spoken(l),
+        ),
         vocabulary: r.get("dictation", "vocabulary", d.vocabulary, any),
         microphone: r.get("dictation", "microphone", d.microphone, |m: &String| {
             !m.trim().is_empty()
@@ -355,6 +369,15 @@ pub fn parse(text: &str) -> Result<(Settings, Vec<String>), toml::de::Error> {
         general,
     };
     Ok((settings, r.warnings))
+}
+
+/// Whisper languages, at least one, each once.
+fn valid_spoken(languages: &[String]) -> bool {
+    !languages.is_empty()
+        && languages
+            .iter()
+            .enumerate()
+            .all(|(i, l)| LANGUAGES.contains(&l.as_str()) && !languages[..i].contains(l))
 }
 
 /// Any value of the right type is valid.

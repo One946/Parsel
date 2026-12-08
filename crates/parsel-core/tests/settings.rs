@@ -24,6 +24,7 @@ fn defaults_are_those_of_15() {
     assert_eq!(s.dictation.mode, Mode::Hybrid);
     assert_eq!(s.dictation.language, "auto");
     assert_eq!(s.dictation.vocabulary, "");
+    assert_eq!(s.dictation.spoken_languages, ["it", "en"]);
     assert_eq!(s.dictation.microphone, "system-default");
     assert!(s.dictation.sound);
     assert_eq!(s.insertion.mode, InsertMode::Paste);
@@ -72,6 +73,7 @@ fn custom() -> Settings {
     s.dictation.hotkey = "Control+Shift+KeyD".into();
     s.dictation.mode = Mode::PushToTalk;
     s.dictation.language = "it".into();
+    s.dictation.spoken_languages = vec!["en".into(), "de".into()];
     s.dictation.vocabulary = "Tauri, Svelte, \"cargo\"\nKubernetes".into();
     s.dictation.microphone = "Microfono (USB Audio)".into();
     s.dictation.sound = false;
@@ -107,6 +109,7 @@ fn the_file_has_every_key_with_the_names_of_15() {
         &format!("hotkey = \"{DEFAULT_HOTKEY}\""),
         "mode = \"hybrid\"",
         "language = \"auto\"",
+        "spoken_languages = [\"it\", \"en\"]",
         "vocabulary = \"\"",
         "microphone = \"system-default\"",
         "sound = true",
@@ -172,6 +175,7 @@ fn invalid_values_take_their_default_with_a_warning() {
          hotkey = \"\"\n\
          mode = \"sometimes\"\n\
          language = \"klingon\"\n\
+         spoken_languages = [\"it\", \"klingon\"]\n\
          vocabulary = 42\n\
          microphone = \"  \"\n\
          sound = \"yes\"\n\
@@ -189,7 +193,7 @@ fn invalid_values_take_their_default_with_a_warning() {
     )
     .unwrap();
     assert_eq!(s, Settings::default());
-    assert_eq!(warnings.len(), 14, "one per key: {warnings:#?}");
+    assert_eq!(warnings.len(), 15, "one per key: {warnings:#?}");
     assert!(
         warnings
             .iter()
@@ -370,6 +374,7 @@ fn reset_keeps_the_model_and_the_onboarding() {
 fn runtime_config_maps_the_settings() {
     let c = Settings::default().runtime_config();
     assert_eq!(c.transcribe.language, None);
+    assert_eq!(c.transcribe.spoken, ["it", "en"]);
     assert_eq!(c.transcribe.prompt, None);
     assert_eq!(c.microphone, None);
 
@@ -379,6 +384,7 @@ fn runtime_config_maps_the_settings() {
     assert_eq!(c.dictation.mode, Mode::PushToTalk);
     assert!(!c.dictation.sound);
     assert_eq!(c.transcribe.language.as_deref(), Some("it"));
+    assert_eq!(c.transcribe.spoken, ["en", "de"]);
     assert_eq!(c.transcribe.prompt.as_deref(), Some("Tauri, Svelte"));
     assert_eq!(c.insert.mode, InsertMode::ClipboardOnly);
     assert_eq!(c.insert.paste_keys, PasteKeys::ShiftInsert);
@@ -398,4 +404,17 @@ fn ui_language_follows_the_os_if_italian_or_english() {
     assert_eq!(UiLanguage::System.resolve(None), Lang::En);
     assert_eq!(UiLanguage::It.resolve(Some("en-US")), Lang::It);
     assert_eq!(UiLanguage::En.resolve(Some("it-IT")), Lang::En);
+}
+
+#[test]
+fn spoken_languages_are_whisper_languages_without_repeats() {
+    let (s, w) = settings::parse("[dictation]\nspoken_languages = [\"de\", \"yue\"]").unwrap();
+    assert_eq!(s.dictation.spoken_languages, ["de", "yue"]);
+    assert!(w.is_empty());
+
+    for bad in ["[]", "[\"it\", \"it\"]", "\"it\"", "[\"it\", 3]"] {
+        let (s, w) = settings::parse(&format!("[dictation]\nspoken_languages = {bad}")).unwrap();
+        assert_eq!(s.dictation.spoken_languages, ["it", "en"], "{bad}");
+        assert_eq!(w.len(), 1, "{bad}: {w:?}");
+    }
 }

@@ -11,6 +11,7 @@ pub mod dictation;
 pub mod engine;
 pub mod inserter;
 pub mod insertion;
+pub mod language;
 #[cfg(feature = "mic")]
 pub mod mic;
 pub mod models;

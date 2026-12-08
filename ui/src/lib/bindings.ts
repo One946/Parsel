@@ -69,6 +69,12 @@ export type DictationSettings = {
 	mode: Mode,
 	/**  [`AUTO_LANGUAGE`] or one of [`LANGUAGES`]. */
 	language: string,
+	/**
+	 *  The languages the user speaks, from [`LANGUAGES`]: with
+	 *  [`AUTO_LANGUAGE`], a detected language outside these is not trusted
+	 *  (#43). Never empty.
+	 */
+	spoken_languages: string[],
 	/**  Terms the model should expect: Whisper's `initial_prompt`. */
 	vocabulary: string,
 	/**  [`SYSTEM_MICROPHONE`] or a device name. */

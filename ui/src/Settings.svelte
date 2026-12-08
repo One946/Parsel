@@ -34,7 +34,7 @@
   import HotkeyField from './HotkeyField.svelte'
   import ModelSection from './ModelSection.svelte'
   import { texts } from './lib/i18n'
-  import { orderLanguages } from './lib/languages'
+  import { addSpoken, languageName, orderLanguages, removeSpoken } from './lib/languages'
   import { estimateTokens, MAX_TOKENS } from './lib/vocabulary'
 
   type Section = 'dictation' | 'insertion' | 'model' | 'general'
@@ -47,6 +47,7 @@
   let version = $state('')
   let layout = $state<ReadonlyMap<string, string> | undefined>()
   let vocabulary = $state('')
+  let spokenToAdd = $state('')
   let confirmingReset = $state(false)
   let actionError = $state<string | null>(null)
 
@@ -198,6 +199,54 @@
             {/each}
           </select>
           <p class="hint">{t.languageNote}</p>
+          {#if s.dictation.language === 'auto'}
+            <h3><label for="spoken-add">{t.spoken}</label></h3>
+            <div class="chips">
+              {#each s.dictation.spoken_languages as code (code)}
+                <span class="chip">
+                  {languageName(code, view.lang)}
+                  <button
+                    type="button"
+                    aria-label={t.spokenRemove(languageName(code, view.lang))}
+                    disabled={s.dictation.spoken_languages.length === 1}
+                    onclick={() =>
+                      change(
+                        (n) =>
+                          (n.dictation.spoken_languages = removeSpoken(
+                            n.dictation.spoken_languages,
+                            code,
+                          )),
+                      )}>×</button
+                  >
+                </span>
+              {/each}
+              <!-- Choosing only selects; the button adds. On Windows a closed
+                   select fires `change` on every arrow key, which would add
+                   each language passed over. -->
+              <select id="spoken-add" bind:value={spokenToAdd}>
+                <option value="">{t.spokenChoose}</option>
+                {#each languages.filter((l) => !s.dictation.spoken_languages.includes(l.code)) as l (l.code)}
+                  <option value={l.code}>{l.name}</option>
+                {/each}
+              </select>
+              <button
+                type="button"
+                disabled={!spokenToAdd}
+                onclick={() => {
+                  const code = spokenToAdd
+                  spokenToAdd = ''
+                  void change(
+                    (n) =>
+                      (n.dictation.spoken_languages = addSpoken(
+                        n.dictation.spoken_languages,
+                        code,
+                      )),
+                  )
+                }}>{t.spokenAdd}</button
+              >
+            </div>
+            <p class="hint">{t.spokenHint}</p>
+          {/if}
         </section>
 
         <section>
@@ -422,6 +471,43 @@
   }
   .choice small {
     color: var(--muted);
+  }
+  h3 {
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin: 14px 0 6px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px 2px 10px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .chip button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0 6px;
+    border-radius: 999px;
+    line-height: 1.4;
+  }
+  .chip button:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .chip button:disabled {
+    opacity: 0.4;
+  }
+  .chips select {
+    min-width: 0;
   }
   .check {
     display: flex;

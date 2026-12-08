@@ -37,6 +37,11 @@ const it = {
   language: 'Lingua di trascrizione',
   languageAuto: 'Automatica',
   languageNote: 'Per testi misti italiano/inglese, fissare Italiano dà risultati più stabili.',
+  spoken: 'Lingue che parli',
+  spokenChoose: 'Scegli una lingua…',
+  spokenAdd: 'Aggiungi',
+  spokenRemove: (name: string) => `Togli ${name}`,
+  spokenHint: "Se il modello rileva un'altra lingua, Parsel trascrive di nuovo in una di queste.",
 
   vocabulary: 'Vocabolario',
   vocabularyHint: 'Termini tecnici e nomi propri che il modello deve riconoscere.',
@@ -183,6 +188,11 @@ const en: Texts = {
   language: 'Transcription language',
   languageAuto: 'Automatic',
   languageNote: 'For mixed Italian/English text, setting Italian gives steadier results.',
+  spoken: 'Languages you speak',
+  spokenChoose: 'Choose a language…',
+  spokenAdd: 'Add',
+  spokenRemove: (name: string) => `Remove ${name}`,
+  spokenHint: 'If the model detects another language, Parsel transcribes again in one of these.',
 
   vocabulary: 'Vocabulary',
   vocabularyHint: 'Technical terms and names the model should recognize.',

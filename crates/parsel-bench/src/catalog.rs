@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use parsel_core::models::{CATALOG, Model};
+use parsel_core::models::{CATALOG, LANGID, Model};
 
 /// One file of the API's tree listing.
 #[derive(serde::Deserialize)]
@@ -37,7 +37,8 @@ pub fn verify() -> ExitCode {
     let agent = agent();
     let mut trees: HashMap<(&str, &str), Result<Vec<Entry>, String>> = HashMap::new();
     let mut failures = 0;
-    for model in CATALOG {
+    let all: Vec<&Model> = CATALOG.iter().chain([&LANGID]).collect();
+    for model in all.iter().copied() {
         let tree = trees
             .entry((model.repo, model.revision))
             .or_insert_with(|| tree(&agent, model));
@@ -57,10 +58,10 @@ pub fn verify() -> ExitCode {
         }
     }
     if failures == 0 {
-        println!("catalog verified: {} models", CATALOG.len());
+        println!("catalog verified: {} models", all.len());
         ExitCode::SUCCESS
     } else {
-        println!("{failures} of {} models failed", CATALOG.len());
+        println!("{failures} of {} models failed", all.len());
         ExitCode::FAILURE
     }
 }

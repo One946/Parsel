@@ -13,6 +13,7 @@ use std::path::Path;
 
 use transcribe_cpp as tc;
 
+use crate::language::LanguageIdentifier;
 use crate::transcriber::{TranscribeError, TranscribeOptions, Transcriber, Transcript};
 
 /// A compute backend the Motore can run on.
@@ -185,6 +186,58 @@ impl Transcriber for Engine {
             text: result.text.trim().to_owned(),
             language: result.language,
         })
+    }
+}
+
+/// The VoxLingua107 language identifier ([`crate::models::LANGID`]) for the
+/// "Automatica" safety net (#43).
+///
+/// On the CPU: it runs only when Whisper's detection is implausible, takes
+/// ~150 ms on the reference machine, and keeps the GPU's memory for Whisper.
+pub struct LangId {
+    session: tc::LangIdSession,
+}
+
+impl LangId {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, tc::Error> {
+        let model = tc::Model::load_with(
+            path.as_ref(),
+            &tc::ModelOptions {
+                backend: tc::Backend::Cpu,
+                ..Default::default()
+            },
+        )?;
+        tracing::info!(path = %path.as_ref().display(), "language identifier loaded");
+        Ok(Self {
+            session: model.langid_session()?,
+        })
+    }
+}
+
+impl LanguageIdentifier for LangId {
+    fn identify(&mut self, pcm: &[f32], allowed: &[String]) -> Option<String> {
+        if allowed.is_empty() {
+            return None;
+        }
+        let options = tc::LangIdOptions {
+            allowed: Some(allowed.to_vec()),
+        };
+        match self.session.run(pcm, &options) {
+            Ok(result) => {
+                let best = result.candidates.first()?;
+                tracing::info!(
+                    language = %best.code,
+                    p = best.p,
+                    allowed_mass = result.allowed_mass,
+                    "language identified"
+                );
+                Some(best.code.clone())
+            }
+            Err(e) => {
+                tracing::warn!("language not identified: {e}");
+                None
+            }
+        }
     }
 }
 

@@ -34,7 +34,7 @@ Requires Windows 10 or 11, x64. Download `Parsel_<version>_x64-setup.exe` from t
 Get-FileHash .\Parsel_0.2.0_x64-setup.exe -Algorithm SHA256
 ```
 
-The installer is per-user: it installs into `%LOCALAPPDATA%\Parsel` and needs no administrator rights. Uninstall it from Settings → Apps. The speech model is not in the installer: Parsel downloads it on first run.
+The installer is per-user: it installs into `%LOCALAPPDATA%\Parsel` and needs no administrator rights. Uninstall it from Settings → Apps. The speech model is not in the installer: Parsel downloads it on first run. Once it is there, Parsel also downloads a small language identifier (27 MB) in the background, used when the transcription language is "Automatic".
 
 **SmartScreen.** The installer is not signed, so the first time Windows shows "Windows protected your PC" ("Windows ha protetto il PC"). Click **More info → Run anyway** ("Ulteriori informazioni → Esegui comunque").
 

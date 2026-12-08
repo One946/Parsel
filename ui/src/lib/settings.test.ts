@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { character, fromEvent, keyLabel, label, losesCharacter, parse } from './hotkey'
 import { texts } from './i18n'
-import { orderLanguages } from './languages'
+import { addSpoken, orderLanguages, removeSpoken } from './languages'
 import { estimateTokens, MAX_TOKENS } from './vocabulary'
 
 const key = (code: string, mods: Partial<Record<'ctrl' | 'alt' | 'shift' | 'meta', boolean>> = {}) => ({
@@ -110,5 +110,17 @@ describe('languages', () => {
     const ordered = orderLanguages(['it', 'en', 'jw', 'xx'], 'en')
     expect(ordered.find((l) => l.code === 'jw')?.name).toBe('Javanese')
     expect(ordered.find((l) => l.code === 'xx')?.name).toBe('xx')
+  })
+})
+
+describe('spoken languages', () => {
+  it('adds a language once, at the end', () => {
+    expect(addSpoken(['it', 'en'], 'de')).toEqual(['it', 'en', 'de'])
+    expect(addSpoken(['it', 'en'], 'en')).toEqual(['it', 'en'])
+  })
+
+  it('removes a language, but never the last one', () => {
+    expect(removeSpoken(['it', 'en'], 'it')).toEqual(['en'])
+    expect(removeSpoken(['en'], 'en')).toEqual(['en'])
   })
 })

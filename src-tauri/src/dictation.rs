@@ -14,8 +14,9 @@ use std::time::Duration;
 
 use parsel_core::Transcriber;
 use parsel_core::dictation::{Beep, Event, Indicator};
-use parsel_core::engine::{self, Engine};
+use parsel_core::engine::{self, Engine, LangId};
 use parsel_core::insertion::InsertSettings;
+use parsel_core::language::{LanguageGuard, LanguageIdentifier};
 use parsel_core::runtime::{self, Config, Host, LoadError, Loader, Msg, Runtime};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{
@@ -166,7 +167,15 @@ impl Loader for AppLoader {
                         model: models::name_for(model),
                     },
                 );
-                Ok(Box::new(engine))
+                let identifier = LazyLangId {
+                    app: self.app.clone(),
+                    loaded: None,
+                    failed: false,
+                };
+                Ok(Box::new(LanguageGuard::new(
+                    Box::new(engine),
+                    Some(Box::new(identifier)),
+                )))
             }
             Err(e) => {
                 tray::set_status(&self.app, MotoreStatus::Failed);
@@ -174,6 +183,35 @@ impl Loader for AppLoader {
                 Err(LoadError::Failed(e.to_string()))
             }
         }
+    }
+}
+
+/// The language identifier of the safety net (#43), loaded the first time it
+/// is needed: it is rarely needed, and may be downloaded after the model.
+struct LazyLangId {
+    app: AppHandle,
+    loaded: Option<LangId>,
+    /// The file did not load: not tried again until the model reloads.
+    failed: bool,
+}
+
+impl LanguageIdentifier for LazyLangId {
+    fn identify(&mut self, pcm: &[f32], allowed: &[String]) -> Option<String> {
+        if self.loaded.is_none() && !self.failed {
+            let Some(path) = models::langid_path(&self.app) else {
+                tracing::info!("language identifier not downloaded yet");
+                models::fetch_langid(&self.app);
+                return None;
+            };
+            match LangId::load(&path) {
+                Ok(l) => self.loaded = Some(l),
+                Err(e) => {
+                    tracing::warn!("language identifier not loaded: {e}");
+                    self.failed = true;
+                }
+            }
+        }
+        self.loaded.as_mut()?.identify(pcm, allowed)
     }
 }
 

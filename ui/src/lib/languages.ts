@@ -28,3 +28,15 @@ export function orderLanguages(codes: string[], lang: Lang): { code: string; nam
     .sort((a, b) => a.name.localeCompare(b.name, lang))
   return [...first, ...rest]
 }
+
+// The spoken languages (#43): those the "Automatica" safety net trusts. Never
+// empty, each once, as `settings.toml` requires.
+
+export function addSpoken(spoken: string[], code: string): string[] {
+  return spoken.includes(code) ? spoken : [...spoken, code]
+}
+
+export function removeSpoken(spoken: string[], code: string): string[] {
+  const rest = spoken.filter((c) => c !== code)
+  return rest.length > 0 ? rest : spoken
+}
