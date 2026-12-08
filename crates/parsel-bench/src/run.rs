@@ -9,6 +9,8 @@
 //!   call, after 1 warm-up run, 3 runs per clip. The Inserimento is excluded.
 //! - Every clip runs with the language on "Automatica", the app's default;
 //!   the `mix-` clips also on "Italiano", to check #15's note on the language.
+//!   "Automatica" goes through the app's safety net (#43), with Italian and
+//!   English as the spoken languages.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -16,8 +18,10 @@ use std::time::Instant;
 
 use parsel_core::audio::{LevelMeter, SAMPLE_RATE};
 use parsel_core::dictation::{Outcome, gate};
-use parsel_core::engine::{self, Backend, DeviceInfo, Engine};
-use parsel_core::models::{self, CATALOG, Model, OnDisk};
+use parsel_core::engine::{self, Backend, DeviceInfo, Engine, LangId};
+use parsel_core::language::{LanguageGuard, LanguageIdentifier};
+use parsel_core::models::{self, CATALOG, LANGID, Model, OnDisk};
+use parsel_core::settings;
 use parsel_core::{TranscribeOptions, Transcriber};
 
 use crate::report;
@@ -57,6 +61,7 @@ impl Language {
         TranscribeOptions {
             language: (self == Language::It).then(|| "it".to_owned()),
             prompt: None,
+            spoken: settings::DEFAULT_SPOKEN.iter().map(|&l| l.into()).collect(),
         }
     }
 }
@@ -244,7 +249,7 @@ fn measure(
         return skip(results, "backend not available".into());
     }
     let t = Instant::now();
-    let mut engine = match Engine::load(models::path(models_dir, model), Some(backend)) {
+    let engine = match Engine::load(models::path(models_dir, model), Some(backend)) {
         Ok(e) => e,
         Err(e) => return skip(results, format!("load failed: {e}")),
     };
@@ -256,6 +261,7 @@ fn measure(
         );
     }
     println!("  loaded in {load_ms:.0} ms");
+    let mut engine = LanguageGuard::new(Box::new(engine), lang_id(models_dir));
 
     for language in [Language::Auto, Language::It] {
         let mut config = ConfigResult {
@@ -281,8 +287,27 @@ fn measure(
     }
 }
 
+/// The safety net's language identifier, as in the app (#43), if it is
+/// downloaded.
+fn lang_id(models_dir: &std::path::Path) -> Option<Box<dyn LanguageIdentifier>> {
+    if models::scan(models_dir, &LANGID) != OnDisk::Ready {
+        println!(
+            "  no {}: the safety net falls back to the first language",
+            LANGID.name
+        );
+        return None;
+    }
+    match LangId::load(models::path(models_dir, &LANGID)) {
+        Ok(l) => Some(Box::new(l)),
+        Err(e) => {
+            println!("  {} not loaded: {e}", LANGID.name);
+            None
+        }
+    }
+}
+
 /// 1 warm-up run, then [`RUNS`] timed ones.
-fn transcribe(engine: &mut Engine, pcm: &[f32], language: Language) -> ClipOutcome {
+fn transcribe(engine: &mut dyn Transcriber, pcm: &[f32], language: Language) -> ClipOutcome {
     let options = language.options();
     if let Err(e) = engine.transcribe(pcm, &options) {
         return ClipOutcome::Failed(e.to_string());

@@ -22,6 +22,10 @@ pub struct TranscribeOptions {
     /// Words the model should expect (Whisper's `initial_prompt`): the
     /// vocabulary. Whisper keeps only its last ~224 tokens.
     pub prompt: Option<String>,
+    /// The languages the user speaks (ISO 639-1). With `language: None`, a
+    /// detected language outside these is not trusted: see
+    /// [`crate::language::LanguageGuard`]. Empty: any language is trusted.
+    pub spoken: Vec<String>,
 }
 
 /// The result of one transcription.

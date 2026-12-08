@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use parsel_core::engine::Backend;
-use parsel_core::models::download::{self, DownloadError, Hooks};
-use parsel_core::models::{self, CATALOG, Model, OnDisk};
+use parsel_core::models::download::{self, DownloadError, Hooks, NoHooks};
+use parsel_core::models::{self, CATALOG, LANGID, Model, OnDisk};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 use tauri_specta::Event;
@@ -32,6 +32,8 @@ const SPEED_WINDOW: Duration = Duration::from_secs(1);
 pub struct Models {
     dir: PathBuf,
     inner: Mutex<Inner>,
+    /// The language identifier (#43) is being downloaded or checked.
+    langid_busy: AtomicBool,
 }
 
 #[derive(Default)]
@@ -179,6 +181,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Models {
         dir,
         inner: Mutex::new(Inner::default()),
+        langid_busy: AtomicBool::new(false),
     });
     Ok(())
 }
@@ -187,6 +190,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
 /// Motore has started: a match may switch it to the file.
 pub fn check_files(app: &AppHandle) {
     verify_unverified(app);
+    fetch_langid(app);
 }
 
 fn models(app: &AppHandle) -> tauri::State<'_, Models> {
@@ -202,6 +206,53 @@ pub fn ready_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
         Some(Job::Corrupt)
     );
     (!corrupt && models::scan(&m.dir, model) == OnDisk::Ready).then(|| models::path(&m.dir, model))
+}
+
+/// The language identifier of the "Automatica" safety net (#43), if it is
+/// downloaded and verified.
+pub fn langid_path(app: &AppHandle) -> Option<PathBuf> {
+    let dir = &models(app).dir;
+    (models::scan(dir, &LANGID) == OnDisk::Ready).then(|| models::path(dir, &LANGID))
+}
+
+/// Gets the language identifier (#43) in the background, if it is missing:
+/// downloads it, or checks a file put there by hand. Only once a Whisper
+/// model is there, so never before the user's first `Scarica`. Quiet: it is
+/// small, and the Dettatura works without it.
+pub fn fetch_langid(app: &AppHandle) {
+    let m = models(app);
+    let state = models::scan(&m.dir, &LANGID);
+    let have_whisper = CATALOG
+        .iter()
+        .any(|c| models::scan(&m.dir, c) == OnDisk::Ready);
+    if state == OnDisk::Ready || !have_whisper || m.langid_busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let dir = m.dir.clone();
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("langid".into())
+        .spawn(move || {
+            let checked = match state {
+                OnDisk::Unverified => models::verify(&dir, &LANGID).unwrap_or(false),
+                _ => false,
+            };
+            if !checked {
+                if matches!(state, OnDisk::Unverified | OnDisk::Corrupt) {
+                    let _ = models::delete(&dir, &LANGID);
+                }
+                tracing::info!(url = %LANGID.url(), "downloading the language identifier");
+                match download::download(&LANGID, &LANGID.url(), &dir, &mut NoHooks) {
+                    Ok(()) => tracing::info!("language identifier downloaded"),
+                    Err(e) => tracing::warn!("language identifier not downloaded: {e}"),
+                }
+            }
+            models(&app).langid_busy.store(false, Ordering::SeqCst);
+        });
+    if let Err(e) = spawned {
+        tracing::error!("language identifier thread not started: {e}");
+        m.langid_busy.store(false, Ordering::SeqCst);
+    }
 }
 
 /// A short name for a model file: the catalog's, else the file's.
@@ -489,6 +540,7 @@ pub fn download_model(app: AppHandle, id: String) -> Result<ModelsView, String> 
             }
             if models::scan(&dir, model) == OnDisk::Ready {
                 activate(&app, model);
+                fetch_langid(&app);
             }
             emit(&app);
         })

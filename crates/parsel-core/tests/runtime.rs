@@ -508,6 +508,7 @@ fn settings_apply_from_the_next_dettatura() {
         transcribe: TranscribeOptions {
             language: Some("it".into()),
             prompt: Some("Tauri, Svelte".into()),
+            spoken: vec!["it".into(), "en".into()],
         },
         insert: InsertSettings {
             mode: parsel_core::insertion::InsertMode::Type,

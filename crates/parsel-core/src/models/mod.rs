@@ -94,6 +94,21 @@ pub const CATALOG: &[Model] = &[
     },
 ];
 
+/// The language identifier of the "Automatica" safety net (#43): VoxLingua107
+/// ECAPA-TDNN, run on the CPU only when Whisper detects a language the user
+/// does not speak. Not a Motore choice, so not in [`CATALOG`]: it is
+/// downloaded in the background next to the active model.
+pub const LANGID: Model = Model {
+    id: "lang-id-voxlingua107-ecapa-q8_0",
+    name: "VoxLingua107 Q8_0",
+    repo: "handy-computer/lang-id-voxlingua107-ecapa-gguf",
+    revision: "e59f0f3847e77723b7d58447ef9456fa0c7e9436",
+    file: "lang-id-voxlingua107-ecapa-Q8_0.gguf",
+    size: 26_693_632,
+    sha256: "063e6cb0af3d53085fc7d68356dfde5ecee2ffa7bc79855f7e4ff930081bfe3a",
+    license: "Apache-2.0",
+};
+
 /// The default model (#14).
 pub const DEFAULT: &str = "whisper-large-v3-turbo-q8_0";
 /// The model preselected when the Motore finds no GPU: turbo is too slow on

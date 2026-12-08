@@ -460,3 +460,15 @@ fn the_catalog_is_that_of_14() {
         );
     }
 }
+
+#[test]
+fn the_language_identifier_is_pinned_but_not_a_motore_choice() {
+    let m = &models::LANGID;
+    assert_eq!(m.sha256.len(), 64);
+    assert_eq!(m.revision.len(), 40);
+    assert!(
+        models::find(m.id).is_none(),
+        "not selectable as model.active"
+    );
+    assert!(CATALOG.iter().all(|c| c.file != m.file));
+}
